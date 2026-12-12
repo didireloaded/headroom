@@ -55,4 +55,4 @@ firebase emulators:exec --project demo-headroom --only auth,firestore 'node test
 The account test intercepts the cloud bundle in an isolated browser and uses only the Firebase emulators. Firestore access policy lives in firestore.rules. Review and test it before deploying updates.
 
 
-GitHub Actions checks the static bundle and runs tests against demo-headroom without production credentials. Deployment is separate. Use the authenticated Firebase CLI for reviewed changes with `firebase deploy --only firestore:rules,firestore:indexes --project headroom-ff8b4`. The public frontend is served by Sites. The app currently has no server scheduler, background push service or hosted AI provider.
+Run the checks locally against demo-headroom without production credentials. GitHub Actions is not configured. Deployment is separate. Use the authenticated Firebase CLI for reviewed changes with `firebase deploy --only firestore:rules,firestore:indexes --project headroom-ff8b4`. The public frontend is served by Sites. The app currently has no server scheduler, background push service or hosted AI provider.
