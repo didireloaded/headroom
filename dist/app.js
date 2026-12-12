@@ -82,36 +82,75 @@ function sample() {
   d.projects = [["Production", 4300000, 1500000]];
   return d;
 }
-let mode = localStorage.space || "demo",
+let mode = "demo",
   d,
   now,
   month,
   account = -1,
   hidden = false,
   period = "M",
-  page =
-    localStorage.space || localStorage.personal || localStorage.demo
-      ? "Home"
-      : "Welcome",
+  page = "Welcome",
   arg = "",
-  selected = -1;
-function load() {
-  d =
-    JSON.parse(localStorage[mode] || "null") ||
-    (mode === "demo" ? sample() : blank());
+  selected = -1,
+  snapshot,
+  hasPersonal = false,
+  saving = false;
+async function load(space) {
+  const current = await records.load(space);
+  if (space === "personal" && !current) throw new Error("Missing profile");
+  snapshot = current;
+  mode = space;
+  d = current ? structuredClone(current.data) : records.prepare(sample());
   now = mode === "demo" ? "2026-12-12" : iso(new Date());
   month = now.slice(0, 7);
   account = -1;
 }
-load();
-const save = () => {
+async function save() {
+  if (saving) return false;
+  saving = true;
   try {
-    localStorage[mode] = JSON.stringify(d);
+    snapshot = await records.write(mode, snapshot, d);
     return true;
-  } catch {
-    alert("Storage unavailable. Changes will be lost on reload.");
+  } catch (error) {
+    d = snapshot ? structuredClone(snapshot.data) : records.prepare(sample());
+    if (error?.message === "stale") {
+      alert(
+        "Another tab changed your records. Your change was not saved. Reload to review the latest records and try again.",
+      );
+    } else alert("Couldn’t save. Check your device storage and try again.");
+    return false;
+  } finally {
+    saving = false;
   }
-};
+}
+function recovery() {
+  d = undefined;
+  dialog.close();
+  nav.replaceChildren();
+  main.innerHTML =
+    '<section role="alert"><h1>Couldn’t open your records</h1><p>Check your browser storage and close other Headroom tabs. Your saved records have not been reset.</p><button class="primary">Try again</button></section>';
+  main.querySelector("button").onclick = () => location.reload();
+}
+async function start() {
+  try {
+    await records.open();
+    hasPersonal =
+      !!(await records.read("personal")) || localStorage.personal !== undefined;
+    page =
+      localStorage.space || hasPersonal || localStorage.demo
+        ? "Home"
+        : "Welcome";
+    await load(
+      localStorage.space === "personal" || (!localStorage.space && hasPersonal)
+        ? "personal"
+        : "demo",
+    );
+    history.replaceState({ n: page, mode }, "", location.pathname);
+    render();
+  } catch {
+    recovery();
+  }
+}
 const sum = (arr, f = (x) => x) => arr.reduce((a, x) => a + f(x), 0),
   spend = (arr) => sum(arr, (x) => (x.c >= 0 ? -x.v : 0)),
   income = (arr) => sum(arr, (x) => (x.c === -1 ? x.v : 0)),
@@ -157,6 +196,8 @@ const btn = (a, t, cl = "", label = "") =>
   link = (a) => btn(a, a, "link"),
   tile = (k, c) =>
     `<span class=tile style="${c ? "background:" + c + "25;color:color-mix(in srgb," + c + " 72%,var(--ink))" : ""}">${icon(k)}</span>`;
+const moneyPair = (label, value) =>
+  pair("<span>" + label + "</span>", "<b>" + fmt(value, true) + "</b>");
 const pair = (a, b) => `<div class=pair>${a}${b}</div>`,
   head = (title, tail = "") =>
     `<header>${tabs.includes(page) ? "" : circle("Back", "ArrowLeft")}<h1>${title}</h1>${tail}</header>`,
@@ -191,7 +232,7 @@ const rows = (arr) =>
         fmt(t.v, true),
         colors[t.c],
       );
-      return t.c === -2
+      return !editable(t)
         ? line
         : "<div class=swipe>" +
             line +
@@ -289,6 +330,15 @@ function donut({ groups, total }) {
       : "<p>No spending this " + periods[period].toLowerCase() + ".</p>")
   );
 }
+function spendingRoom(m, acct = -1) {
+  const b = budget(m),
+    cash = balance(acct);
+  const due = sum(
+    d.bills.filter((x) => !x[3] && x[2] <= m + "-31"),
+    (x) => x[1],
+  );
+  return { cash, due, b, room: Math.min(cash, b.total ? b.left : cash) - due };
+}
 function home() {
   const data = windowData(),
     m = now.slice(0, 7),
@@ -315,7 +365,8 @@ function home() {
          "</b>",
      ),
    )
-   .join("")}</div></div>
+   .join("")}</div>
+ ${account < 0 && !hidden ? btn("Room", "<span>After bills</span><b>" + fmt(spendingRoom(m).room, true) + "</b>" + icon("ChevronRight"), "room") : ""}</div>
  ${btn("Ask Headroom", icon("Sparkle") + "<span>Ask Headroom</span>" + icon("ChevronRight"), "askbar")}
  ${billNotice()}
  ${periodsUI()}
@@ -378,7 +429,11 @@ function plan() {
   return (
     head(
       "Budget",
-      btn("Month", monthName(month) + icon("ChevronDown"), "chip") + theme(),
+      btn(
+        "Month",
+        monthName(month) + " " + month.slice(0, 4) + icon("ChevronDown"),
+        "chip",
+      ) + theme(),
     ) +
     `<div class=kicker>Left to spend</div>
 ${pair(big(b.left), "<div class=right><h3>" + fmt(b.used) + "</h3><small>of " + fmt(b.total) + " spent</small></div>")}
@@ -508,6 +563,7 @@ function profileView() {
       ["Debts", "Wallet", "#ff748a", count(d.debts, "debt")],
     ]) +
     group("Tools & settings", [
+      ["Headroom account", "Settings", "#428aff", "Sign-in"],
       ["Ask Headroom", "Sparkle", "#428aff"],
       [
         "Business",
@@ -552,6 +608,9 @@ const acc = (a = account, n = "a", l = "Account") =>
 const form = (action, content, title = "Save") =>
   `<form data-form="${action}">${content}<button class=primary>${title}</button></form>`;
 const dateField = (v = now) => field("Date", "date", v, "date");
+function editable(t) {
+  return t && t.c !== -2 && !d.bills.some((b) => b[5] === t.id);
+}
 function entry() {
   let t = d.tx[arg],
     inc = page === "Income" || t?.c === -1;
@@ -826,13 +885,13 @@ function welcome() {
   return `<section class=intro><div class=brand>${icon("Check")} headroom</div>
 <h1>More room<br>to live.</h1>
 <div class=deck aria-hidden=true><div class=slip>BLUE CUP COFFEE<hr>Cappuccino<br>Almond croissant<br>Iced tea<hr>N$119.00</div><div class=pass>${icon("Sparkle")} headroom<b>•••• &nbsp; •••• &nbsp; ••••</b></div></div>
-<div>${btn("Setup", "Get started " + icon("ArrowUpRight"), "primary") + btn("Explore", "Explore the demo", "secondary")}</div></section>`;
+<div>${btn("Setup", "Get started " + icon("ArrowUpRight"), "primary") + btn("Explore", "Explore the demo", "secondary") + btn("Headroom account", "Sign in", "link")}</div></section>`;
 }
 function setup() {
   return (
     head("Set up Headroom") +
     `<div class=setupPanel><form data-form=welcome>
-<section><h2>Create your profile</h2><p>Your records stay in this browser. Clearing site data removes them.</p>
+<section><h2>Create your profile</h2><p>Your tracker lives in this browser. Choose Headroom account in Profile for encrypted backups.</p>
 ${field("Your name", "n", "", "text", "maxlength=60 autocomplete=given-name") + cash("Opening balance (N$)", 0)}
 ${btn("Next", "Continue", "primary")}</section>
 <section hidden><h2>Plan your month</h2><p>Choose a spending limit. Adjust the suggested split or leave the budget at zero.</p>
@@ -935,7 +994,7 @@ function view() {
     case "Settings":
       return (
         head(page) +
-        "<p>Records stay in this browser. Clearing site data deletes them. Install from the browser menu or use Share → Add to Home Screen on iPhone.</p>" +
+        "<p>Clearing site data removes local records. Back up first in Profile → Headroom account. JSON exports are unencrypted. Install from the browser menu or use Share → Add to Home Screen on iPhone.</p>" +
         btn(
           "Switch",
           mode === "demo" ? "Start personal tracker" : "Open demo",
@@ -955,6 +1014,7 @@ function view() {
           circle("Opening", "Pencil", "Edit account"),
         ) +
         hero("Balance", balance(+arg), d.accounts[arg][2]) +
+        btn("Reconcile", "Check balance", "secondary") +
         rows(d.tx.filter((t) => t.a == arg))
       );
     case "Transactions":
@@ -1177,8 +1237,8 @@ async function readReceipt(img, id) {
       .reverse()
       .find(
         (x) =>
-          /\b(total|amount due|balance due)\b/i.test(x) &&
-          !/sub|tax|vat|saving/i.test(x) &&
+          /\b(total|amount due)\b/i.test(x) &&
+          !/sub|tax|vat|saving|balance|change|tender/i.test(x) &&
           /\d[.,]\d\d\b/.test(x),
       );
     total = line
@@ -1281,7 +1341,11 @@ function render() {
   }
 }
 function go(n, i = "") {
-  history.pushState({ n, i, mode }, "", "#" + encodeURIComponent(n));
+  history.pushState(
+    { n, i, mode, txId: n === "Transaction" ? d.tx[i]?.id : undefined },
+    "",
+    "#" + encodeURIComponent(n),
+  );
   page = n;
   arg = i;
 
@@ -1289,14 +1353,22 @@ function go(n, i = "") {
   scrollTo(0, 0);
 }
 onpopstate = (e) => {
+  if (!d) return;
   dialog.close();
   page =
     e.state?.n ||
-    (localStorage.space || localStorage.demo || localStorage.personal
+    (localStorage.space || localStorage.demo || hasPersonal
       ? "Home"
       : "Welcome");
-  if (page === "Setup" && localStorage.personal) page = "Home";
-  arg = e.state?.i || "";
+  if (page === "Setup" && hasPersonal) page = "Home";
+  arg = e.state?.i ?? "";
+  if (page === "Transaction") {
+    arg = d.tx.findIndex((t) => t.id === e.state?.txId);
+    if (!editable(d.tx[arg])) {
+      page = "Transactions";
+      arg = "";
+    }
+  }
   if (e.state?.mode && e.state.mode !== mode) {
     page = "Home";
     arg = "";
@@ -1320,8 +1392,44 @@ const confirmAction = (n, msg, a) =>
       btn(a, "Confirm", "primary") +
       btn("Close", "Cancel", "secondary"),
   );
-function action(a, i) {
+async function action(a, i) {
+  if (saving || !d) return;
   switch (a) {
+    case "Headroom account":
+      return accountAction("open");
+    case "Cloud":
+      return accountAction(i);
+    case "Room": {
+      const { cash, b, due, room } = spendingRoom(now.slice(0, 7));
+      return sheet(
+        "After bills",
+        "<p>Through the end of " +
+          monthName(now.slice(0, 7)) +
+          "</p>" +
+          moneyPair("All accounts", cash) +
+          (b.total
+            ? moneyPair("Budget left", b.left) +
+              "<p>Starting with the lower of these amounts.</p>"
+            : "") +
+          moneyPair("Unpaid bills", -due) +
+          pair(
+            room < 0 ? "Shortfall" : "Remaining",
+            "<b>" + fmt(Math.abs(room), true) + "</b>",
+          ) +
+          "<p>Includes overdue bills. Savings goals, debts and subscriptions are only covered if included in your budget or bills.</p>" +
+          btn("Bills", "Review bills", "primary"),
+      );
+    }
+    case "Reconcile":
+      return sheet(
+        "Check balance",
+        form(
+          "reconcile",
+          "<p>Enter the current balance from your statement or count your cash.</p>" +
+            '<label>Actual balance (N$)<input required name="v" type="number" step="0.01" min="-999999999" max="999999999"></label>',
+          "Compare",
+        ),
+      );
     case "DismissAlert":
       return $(".billToast")?.remove();
     case "Alerts":
@@ -1333,9 +1441,12 @@ function action(a, i) {
       return editBill(i);
     case "Bill":
       return billDetails(i);
-    case "ToggleBill": {
+    case "ToggleBill":
+      return paymentSheet(+i);
+    case "UndoPayment": {
       const b = d.bills[i].slice();
-      b[3] = b[3] ? null : billDay();
+      if (b[5] && b[6]) d.tx = d.tx.filter((t) => t.id !== b[5]);
+      b[3] = b[5] = b[6] = null;
       return updateBill(+i, b);
     }
     case "CalendarBill":
@@ -1369,6 +1480,7 @@ function action(a, i) {
         "EraseNow:" + i,
       );
     case "EraseNow":
+      if (!editable(d.tx[i])) return;
       d.tx.splice(+i, 1);
       break;
     case "Close":
@@ -1495,21 +1607,24 @@ function action(a, i) {
     case "Rename":
       return sheet("Edit profile", form("rename", field("Name", "n", d.name)));
     case "Switch":
-      if (mode === "demo" && !localStorage.personal) {
+      if (mode === "demo" && !hasPersonal) {
         dialog.close();
         return go("Setup");
       }
       if (mode === "demo")
         return sheet(
           "Personal tracker",
-          "<p>Your demo stays separate. Records are saved only in this browser. Set the opening balance under Accounts and spending limits under Budget.</p>" +
+          "<p>Your demo stays separate. Records are local until you back them up. Set the opening balance under Accounts and spending limits under Budget.</p>" +
             btn("Start", "Open personal tracker", "primary"),
         );
     case "Start":
       selected = -1;
-      mode = mode === "demo" ? "personal" : "demo";
-      localStorage.space = mode;
-      load();
+      try {
+        await load(mode === "demo" ? "personal" : "demo");
+        localStorage.space = mode;
+      } catch {
+        return recovery();
+      }
       dialog.close();
       history.replaceState(null, "", location.pathname);
       page = "Home";
@@ -1556,8 +1671,9 @@ function action(a, i) {
       );
     case "Delete":
       if (page === "Transaction") {
+        if (!editable(d.tx[arg])) return;
         d.tx.splice(+arg, 1);
-        save();
+        if (!(await save())) return;
         dialog.close();
         history.back();
         return;
@@ -1565,15 +1681,15 @@ function action(a, i) {
       d[collections[page][0]].splice(+record, 1);
       break;
     case "Transaction":
-      if (d.tx[i].c === -2)
+      if (!editable(d.tx[i]))
         return sheet(
-          "Transfer",
+          d.tx[i].c === -2 ? "Transfer" : "Bill payment · Manage in Bills",
           "<p>" + esc(d.tx[i].n) + " · " + fmt(d.tx[i].v) + "</p>",
         );
       break;
     case "Accept":
       d.limits[month] = planDraft;
-      save();
+      if (!(await save())) return;
       dialog.close();
       return go("Budget");
     case "Ask":
@@ -1586,7 +1702,7 @@ function action(a, i) {
       );
     case "ClearNow":
       d.history = [];
-      save();
+      if (!(await save())) return;
       dialog.close();
       return render();
     default:
@@ -1594,7 +1710,7 @@ function action(a, i) {
       return go(a, i);
   }
   if (a === "Transaction") return go(a, i);
-  save();
+  if (!(await save())) return;
   dialog.close();
   render();
 }
@@ -1635,8 +1751,9 @@ document.oninput = (e) => {
     );
   }
 };
-document.onsubmit = (e) => {
+document.onsubmit = async (e) => {
   e.preventDefault();
+  if (saving || !d) return;
   let f = e.target,
     o = Object.fromEntries(new FormData(f)),
     n = o.n?.trim(),
@@ -1647,6 +1764,26 @@ document.onsubmit = (e) => {
     return action("Next");
   if (o.n !== undefined && !n) return alert("Enter a name.");
   switch (f.dataset.form) {
+    case "cloud":
+      return accountAction(o.operation, o);
+    case "reconcile": {
+      const tracked = balance(+arg),
+        gap = v - tracked;
+      return sheet(
+        gap ? "Balance differs" : "Balances match",
+        moneyPair("Headroom", tracked) +
+          moneyPair("Actual", v) +
+          (gap
+            ? "<p>Your actual balance is " +
+              fmt(Math.abs(gap), true) +
+              (gap > 0 ? " higher" : " lower") +
+              ". Check the opening balance and transactions before making changes.</p>"
+            : "") +
+          btn("Close", "Done", "primary"),
+      );
+    }
+    case "payment":
+      return payBill(+f.dataset.index, o);
     case "bill":
       return saveBill(f, n, v, date);
     case "ask":
@@ -1698,13 +1835,12 @@ document.onsubmit = (e) => {
         )
       )
         return;
-      if (page === "Transaction") d.tx[arg] = t;
-      else d.tx.unshift(t);
-      if (!save()) {
-        if (prior) d.tx[arg] = prior;
-        else d.tx.shift();
-        return;
-      }
+      if (page === "Transaction") {
+        if (!editable(prior)) return;
+        t.id = prior.id;
+        d.tx[arg] = t;
+      } else d.tx.unshift(t);
+      if (!(await save())) return;
       if (page === "Scan") {
         f.querySelector(".primary").disabled = true;
         return finishScan(t, old, priorBudget);
@@ -1722,7 +1858,7 @@ document.onsubmit = (e) => {
     case "welcome":
       if (!f.querySelector("section").hidden) return action("Next");
 
-      if (!localStorage.personal) {
+      if (!hasPersonal) {
         let profile = blank();
         profile.name = n;
         profile.accounts[0][1] = v;
@@ -1732,16 +1868,22 @@ document.onsubmit = (e) => {
             return alert(
               "Your categories exceed the budget. Lower a category or raise the limit.",
             );
-          if (!sum(limits))
+          if (sum(limits) !== Math.round(+o.budget * 100))
             return alert(
-              "Allocate some of your budget or leave the monthly budget at zero.",
+              "Allocate the remaining amount or lower your monthly budget before saving.",
             );
           profile.limits[iso(new Date()).slice(0, 7)] = limits;
         }
         try {
-          localStorage.personal = JSON.stringify(profile);
+          saving = true;
+          await records.write("personal", undefined, profile);
+          hasPersonal = true;
         } catch {
-          return alert("Storage unavailable");
+          return alert(
+            "Couldn’t create profile. Check storage or reload if you already set up another tab.",
+          );
+        } finally {
+          saving = false;
         }
       }
       return action("Start");
@@ -1774,7 +1916,7 @@ document.onsubmit = (e) => {
 
       break;
   }
-  save();
+  if (!(await save())) return;
   dialog.close();
   render();
 };
@@ -1783,5 +1925,5 @@ function offline() {
 }
 onoffline = ononline = offline;
 offline();
-render();
+start();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");

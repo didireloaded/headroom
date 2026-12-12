@@ -207,35 +207,43 @@ function billDetails(i) {
       "</p>" +
       (b[3] ? "" : "<p>" + scheduleText(b[2]) + "</p>") +
       btn("ToggleBill:" + i, b[3] ? "Mark unpaid" : "Mark paid", "primary") +
-      "<p>Payment status only. Record the expense separately if needed.</p>" +
+      (b[5]
+        ? "<p>Linked to a recorded expense.</p>"
+        : b[3]
+          ? "<p>Earlier payment status only. Check your transactions.</p>"
+          : "") +
       (!b[3] && b[2] > billDay()
         ? btn("CalendarBill:" + i, "Add phone calendar reminders", "secondary")
         : "") +
       pair(
-        btn("EditBill:" + i, "Edit bill", "link"),
+        b[5] ? "" : btn("EditBill:" + i, "Edit bill", "link"),
         btn("DeleteBill:" + i, "Delete bill", "link"),
       ),
   );
 }
-function updateBill(i, next) {
-  const before = d.bills.slice();
+async function updateBill(i, next) {
   if (next) d.bills[i] = next;
   else d.bills.splice(i, 1);
-  if (!save()) {
-    d.bills = before;
+  if (!(await save())) {
     return false;
   }
   dialog.close();
   render();
   return true;
 }
-function saveBill(f, n, v, date) {
+async function saveBill(f, n, v, date) {
   if (!Number.isSafeInteger(v) || v <= 0)
     return alert("Enter a positive amount.");
   const i = f.dataset.index === "" ? d.bills.length : +f.dataset.index,
     b = d.bills[i];
   if (
-    updateBill(i, [n, v, date, b?.[3] || null, b?.[4] || crypto.randomUUID()])
+    await updateBill(i, [
+      n,
+      v,
+      date,
+      b?.[3] || null,
+      b?.[4] || crypto.randomUUID(),
+    ])
   )
     billDetails(i);
 }
@@ -250,11 +258,11 @@ function alertSheet() {
       btn("Bills", "View bills", "primary"),
   );
 }
-function calendarBill(i) {
+async function calendarBill(i) {
   const b = d.bills[i];
   if (!b[4]) {
     b[4] = crypto.randomUUID();
-    if (!save()) {
+    if (!(await save())) {
       b.pop();
       return;
     }
@@ -301,8 +309,9 @@ function calendarBill(i) {
   setTimeout(() => URL.revokeObjectURL(url), 300000);
 }
 function refreshBillDay() {
-  if (mode === "demo" || document.hidden || dialog.open) return;
+  if (!d || mode === "demo" || document.hidden || dialog.open) return;
   if (billDay() === now) return remindBills();
+  if (month === now.slice(0, 7)) month = billDay().slice(0, 7);
   now = billDay();
   if (["Home", "Bills", "Profile"].includes(page)) render();
 }
@@ -315,7 +324,11 @@ function remindBills() {
   const alerts = billAlerts();
   const day = billDay();
   const key = "headroom-bill-alerts";
-  const seen = JSON.parse(localStorage.getItem(key) || "[]");
+  let seen = [];
+  try {
+    const value = JSON.parse(localStorage.getItem(key));
+    if (Array.isArray(value)) seen = value;
+  } catch {}
   const due = alerts.map(({ b }) => {
     const days = (Date.parse(b[2]) - Date.parse(day)) / 86400000;
     const stage =
@@ -358,4 +371,84 @@ function remindBills() {
     localStorage.setItem(key, toast.dataset.ids);
   } catch {}
   setTimeout(() => toast.remove(), 8500);
+}
+
+function paymentSheet(i) {
+  const b = d.bills[i];
+  if (b[3])
+    return confirmAction(
+      "Mark unpaid?",
+      b[6]
+        ? "This reverses the expense recorded with this payment."
+        : "Existing transactions will stay in your accounts.",
+      "UndoPayment:" + i,
+    );
+  const matches = d.tx.filter((t) => editable(t) && t.c >= 0 && t.v === -b[1]);
+  const choices = matches
+    .map(
+      (t) =>
+        `<option value="${esc(t.id)}">${esc(t.n)} · ${t.date} · ${esc(d.accounts[t.a][0])}</option>`,
+    )
+    .join("");
+  sheet(
+    "Record " + fmt(b[1], true),
+    form(
+      "payment",
+      (choices
+        ? '<label>Payment<select name="link" required><option value="">Choose a payment</option>' +
+          choices +
+          '<option value="new">Record a new expense</option></select></label>'
+        : "") +
+        '<div class="paymentFields">' +
+        acc() +
+        '<label>Category<select name="c" required><option value="">Choose a category</option>' +
+        names
+          .map((n, i) => '<option value="' + i + '">' + esc(n) + "</option>")
+          .join("") +
+        "</select></label>" +
+        dateField(billDay()) +
+        "</div>",
+      "Confirm payment",
+    ),
+  );
+  const f = dialog.querySelector("form");
+  f.dataset.index = i;
+  if (choices) {
+    const link = f.elements.link;
+    link.onchange = () => {
+      const fields = f.querySelector(".paymentFields");
+      fields.hidden = link.value !== "new";
+      fields
+        .querySelectorAll("select,input")
+        .forEach((el) => (el.disabled = fields.hidden));
+    };
+    link.onchange();
+  }
+}
+function payBill(i, o) {
+  const b = d.bills[i].slice();
+  if (b[3]) return;
+  const create = !o.link || o.link === "new";
+  let t;
+  if (create) {
+    if (!o.date || o.date > billDay())
+      return alert("Choose today or an earlier date.");
+    t = {
+      id: crypto.randomUUID(),
+      n: b[0],
+      a: +o.a,
+      c: +o.c,
+      date: o.date,
+      v: -b[1],
+    };
+    d.tx.unshift(t);
+  } else {
+    t = d.tx.find((t) => t.id === o.link);
+    if (!editable(t) || t.v !== -b[1] || t.c < 0)
+      return alert("Choose an available matching expense.");
+  }
+  b[3] = t.date;
+  b[5] = t.id;
+  b[6] = create;
+  return updateBill(i, b);
 }

@@ -1,0 +1,16 @@
+{
+  "name": "headroom-pwa",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/cloud.js --bundle --define:EMULATORS=false --minify --outfile=dist/cloud.js",
+    "test": "node tests/finance.cjs"
+  },
+  "dependencies": {
+    "firebase": "^13.5.0"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "esbuild": "^0.28.2",
+    "playwright": "^1.66.0"
+  }
+}

@@ -4,3 +4,5 @@
 node_modules/
 Headroom-*.json
 *.ics
+.firebase/
+*-debug.log

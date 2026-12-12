@@ -134,15 +134,30 @@ function moneyReply(question, semantic, previous) {
     /^(fuel|rent|coffee|taxi|cinema)$/i.test(merchant)
   )
     merchant = "";
-  const dateRange = moneyDates(q, day);
+  const nextDays = q.match(/next (seven|\d{1,3}) days?/);
+  const dateRange =
+    nextDays && /bill|due/.test(q)
+      ? [day, shift(day, nextDays[1] === "seven" ? 7 : +nextDays[1])]
+      : moneyDates(q, day);
   const follow =
     /^(and |how about|what about|what if|instead|there|same |just )/.test(q) ||
     /^((this|last|previous) (month|week|year)|yesterday|today|n?\$?[\d,.]+)[? ]*$/.test(
       q,
     );
-  const amount = q
-    .replace(/(\d),(?=\d{3}\b)/g, "$1")
-    .match(/(?:n\$|nad|\$|\b)\s*(\d+(?:\.\d{1,2})?)\s*(k)?\b/i);
+  const normalized = q.replace(/(\d)[, ](?=\d{3}\b)/g, "$1");
+  const marked = [
+    ...normalized.matchAll(/(?:n\$|nad|\$)\s*(\d+(?:\.\d{1,2})?)\s*(k)?\b/gi),
+  ];
+  const bare = normalized.match(
+    /(?:afford|spend|buy|for|purchase|^)\s*(\d+(?:\.\d{1,2})?)\s*(k)?\s*[?.!]?$/,
+  );
+  const amount =
+    marked.length === 1
+      ? marked[0]
+      : !marked.length &&
+          !/\d.*\D+\d/.test(normalized.replace(/\.\d{1,2}\b/g, ""))
+        ? bare
+        : null;
   const price = amount
     ? Math.round(+amount[1] * (amount[2] ? 100000 : 100))
     : 0;
@@ -209,6 +224,7 @@ function moneyReply(question, semantic, previous) {
     intent = "spending";
   else if (/balance|how much (money )?do i have|available funds/.test(q))
     intent = "balance";
+  else if (follow && (cat >= 0 || merchant)) intent = "spending";
   else if (previous?.intent && follow) intent = previous.intent;
   else if (merchant || cat >= 0) intent = "spending";
   else if (accountId >= 0) intent = "balance";
@@ -232,19 +248,20 @@ function moneyReply(question, semantic, previous) {
   )
     intent = "cuts";
   if (!intent || intent === "other") return unsure();
+  const inherit = follow && intent === previous?.intent;
   const acct =
-    accountId >= 0 ? accountId : follow ? (previous?.acct ?? -1) : -1;
+    accountId >= 0 ? accountId : inherit ? (previous?.acct ?? -1) : -1;
   const scope = acct >= 0 ? d.accounts[acct]?.[0] : "All accounts";
   const [from, to] = dateRange ||
-    (follow && previous?.range) || [m + "-01", day];
+    (inherit && previous?.range) || [m + "-01", day];
   const category = merchant
     ? -1
     : cat >= 0
       ? cat
-      : follow
+      : inherit
         ? (previous?.category ?? -1)
         : -1;
-  const shop = merchant || (follow && cat < 0 ? previous?.shop : "");
+  const shop = merchant || (inherit && cat < 0 ? previous?.shop : "");
   ctx = { intent, acct, category, shop, range: [from, to] };
   const tx = d.tx.filter(
     (t) => t.date >= from && t.date <= to && (acct < 0 || t.a === acct),
@@ -306,7 +323,9 @@ function moneyReply(question, semantic, previous) {
           ? fmt(sum(list, (b) => b[1])) +
               (paid ? " marked paid" : " outstanding")
           : "No matching " + (paid ? "paid" : "unpaid") + " bills",
-        "Based on payment updates in Headroom.",
+        dateRange
+          ? from + " to " + to
+          : "Based on payment updates in Headroom.",
         list.map((b) => [
           b[0] + " · " + b[2] + " · " + billStatus(b, day).text,
           fmt(b[1]),
@@ -368,6 +387,17 @@ function moneyReply(question, semantic, previous) {
     );
   }
   if (intent === "daily" || intent === "afford") {
+    if (
+      intent === "afford" &&
+      (/\beach\b|\bper (item|ticket)|\d\s*[x×]|\d+\s+\w+\s+at\b/.test(q) ||
+        marked.length > 1 ||
+        (!price && /\d/.test(q)) ||
+        /\d[.,]\d{3,}|\d[, ]\d{1,2}\b/.test(normalized))
+    )
+      return reply(
+        "What is the total purchase price?",
+        "Enter one total in N$ including all items.",
+      );
     if (intent === "afford" && !price && !/after|left/.test(q))
       return reply(
         "How much would it cost?",
@@ -375,12 +405,7 @@ function moneyReply(question, semantic, previous) {
       );
     if (price > 99999999900 || /\b(usd|zar|eur|gbp)\b/.test(q))
       return reply("Please use an amount in Namibian dollars.");
-    const cash = balance(acct),
-      due = sum(
-        d.bills.filter((x) => !x[3] && x[2] <= m + "-31"),
-        (x) => x[1],
-      ),
-      room = Math.min(cash, b.total ? b.left : cash) - due;
+    const { cash, due, room } = spendingRoom(m, acct);
     const days =
       new Date(+m.slice(0, 4), +m.slice(5), 0).getDate() -
       Number(day.slice(-2)) +
@@ -615,18 +640,15 @@ async function ask(q) {
     kind = await interpret(q);
   } catch {}
   if (!area.isConnected || profile !== d) return;
-  if (localStorage[mode] && localStorage[mode] !== JSON.stringify(d)) {
-    load();
-    render();
-    alert(
-      "Records changed in another tab. Please ask again with the updated records.",
-    );
-    return;
-  }
   const item = moneyReply(q, kind, d.history[0]?.[2]?.ctx);
   item[2].source = kind ? "On-device model" : "Local calculations";
   d.history.unshift(item);
-  save();
+  if (!(await save())) {
+    render();
+    const input = $(".composer input");
+    if (input) input.value = q;
+    return;
+  }
   pending.outerHTML = message(item);
   form.inert = false;
   main.querySelector(".asks").inert = false;

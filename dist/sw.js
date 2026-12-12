@@ -1,8 +1,11 @@
-const cacheName = "headroom-v9",
+const cacheName = "headroom-v11",
   files = [
     "/",
     "/style.css",
     "/app.js",
+    "/records.js",
+    "/cloud.js",
+    "/account.js",
     "/money.js",
     "/bills.js",
     "/icons.js",
@@ -17,13 +20,17 @@ self.onfetch = (e) => {
   let u = new URL(e.request.url);
   if (
     u.origin === location.origin &&
-    files.includes(u.pathname) &&
+    (files.includes(u.pathname) || u.pathname === "/index.html") &&
     e.request.method === "GET"
   )
     e.respondWith(
-      fetch(e.request).catch(() =>
-        caches.open(cacheName).then((c) => c.match(u.pathname)),
-      ),
+      caches
+        .open(cacheName)
+        .then(
+          async (c) =>
+            (await c.match(u.pathname === "/index.html" ? "/" : u.pathname)) ||
+            fetch(e.request),
+        ),
     );
 };
 const assets = [

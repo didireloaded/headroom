@@ -1935,3 +1935,41 @@ body:has([data-page="Profile"]) {
 :root:not(.dark) .profileGroup .tile svg {
   filter: brightness(0.75);
 }
+
+.balance .room {
+  margin-top: 16px;
+  border-top: 1px solid #ffffff45;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding-top: 10px;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+.room span {
+  margin-right: auto;
+}
+.room svg {
+  width: 16px;
+}
+dialog .pair:has(> b) {
+  gap: 12px;
+  padding-block: 5px;
+  overflow-wrap: anywhere;
+}
+dialog:has(#authStatus) {
+  overflow-wrap: anywhere;
+  max-height: 92dvh;
+}
+#authStatus:empty {
+  display: none;
+}
+dialog:has(#authStatus) .link {
+  min-height: 44px;
+}
+.intro .link {
+  width: 100%;
+  min-height: 44px;
+  justify-content: center;
+}

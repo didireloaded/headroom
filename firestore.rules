@@ -1,0 +1,23 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owner(uid) {
+      return request.auth != null && request.auth.uid == uid
+        && request.auth.token.email_verified == true;
+    }
+    function validBackup(data) {
+      return data.keys().hasOnly(['version','createdAt','salt','iv','payload'])
+        && data.keys().hasAll(['version','createdAt','salt','iv','payload'])
+        && data.version == 1 && data.createdAt == request.time
+        && data.salt is bytes && data.salt.size() == 16
+        && data.iv is bytes && data.iv.size() == 12
+        && data.payload is bytes && data.payload.size() > 16
+        && data.payload.size() <= 900000;
+    }
+    match /users/{uid}/backups/{backupId} {
+      allow get, delete: if owner(uid);
+      allow list: if owner(uid) && request.query.limit <= 3;
+      allow create: if owner(uid) && validBackup(request.resource.data);
+    }
+  }
+}

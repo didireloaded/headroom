@@ -23,8 +23,27 @@ Open http://127.0.0.1:8080 in a browser. For installation on a phone, deploy the
 
 ## Data and privacy
 
-Demo and personal records are kept separately in browser storage on the current origin. This is a local profile without cloud sync or login protection. Clearing site data removes records. Use **Profile → Settings → Export records** to save a JSON copy. Keep exports and receipt photos out of Git.
+Headroom uses IndexedDB on this origin. A profile revision and its balanced journal entries commit together. Transfer legs remain linked and corrections record reversing entries. The first load imports the existing browser profile if present. The original localStorage copy stays on the device as a migration safeguard. It stops receiving updates. Close older tabs before using the new version.
 
-## Source
+Local data is unencrypted. Signing out disconnects Firebase and leaves the tracker available on this device. Use a private browser profile on a trusted device. Clearing site data removes local records. JSON exports from Profile → Settings contain unencrypted data. Keep exports and receipt photos out of Git.
 
-The editable source is in `dist/`. Start with `app.js` for navigation and ledger operations, `bills.js` for reminders, `money.js` for chat, and `sw.js` for offline caching. Third-party notices are included in `dist/LICENSE.txt`, `dist/ai/` and `dist/ocr/`.
+## Firebase
+
+The Headroom web client uses Firebase Authentication in headroom-ff8b4 with email/password or Google. Email accounts need verification for Firestore access. The Firebase web configuration in src/firebase.json identifies the public app. Never put admin keys or service-account files in the client.
+
+From Profile → Headroom account, save an encrypted snapshot manually. Each backup creates a document under users/{uid}/backups in the default Frankfurt Firestore database. The verified owner can read it. Other users cannot. The app sends AES-GCM ciphertext, a salt, nonce, version and server timestamp. A separate passphrase derives the key using PBKDF2-SHA256 with 600,000 iterations. Choose a strong, unique passphrase and store it safely. Account password resets cannot decrypt backups.
+
+Each backup covers the current personal profile, excluding chat history and the local journal. The ciphertext limit is 900,000 bytes. Previous snapshots remain stored. To restore the latest one, sign in on a device without a personal tracker and enter the backup passphrase. Restore never overwrites a personal tracker. This release has no automatic sync or account-based locking of the device.
+
+## Development and verification
+
+Use Node 22 or later and npm ci. Run npm run build after changing src/cloud.js or the Firebase config. Commit the generated dist/cloud.js for static hosting. Other application scripts in dist are editable source.
+
+For integration tests use Chrome, the Firebase CLI and Java 21. Serve dist on port 8191 and run the following from the repository root.
+
+```sh
+npm test
+firebase emulators:exec --project demo-headroom --only auth,firestore 'node tests/rules.mjs && node tests/account.cjs'
+```
+
+The account test intercepts the cloud bundle in an isolated browser and uses only the Firebase emulators. Firestore access policy lives in firestore.rules. Review and test it before deploying updates.
