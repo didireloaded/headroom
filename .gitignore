@@ -1,0 +1,6 @@
+.DS_Store
+.env*
+.openai/
+node_modules/
+Headroom-*.json
+*.ics

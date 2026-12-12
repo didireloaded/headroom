@@ -1,0 +1,361 @@
+// Existing bill tuples keep the first three fields. Paid date and calendar UID are optional.
+const billDay = () => (mode === "demo" ? now : iso(new Date()));
+const billDate = (day) =>
+  new Date(day + "T12:00").toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+const reminderDays = [7, 2];
+function billStatus(b, day = billDay()) {
+  const days = (Date.parse(b[2]) - Date.parse(day)) / 86400000;
+  if (b[3]) return { kind: "paid", text: "Marked paid " + billDate(b[3]) };
+  if (days < 0)
+    return {
+      kind: "late",
+      text: "Overdue · " + -days + (days === -1 ? " day" : " days") + " late",
+    };
+  if (!days) return { kind: "urgent", text: "Due today" };
+  if (days <= 7)
+    return {
+      kind: days <= 2 ? "urgent" : "soon",
+      text: days === 1 ? "Due tomorrow" : "Due in " + days + " days",
+    };
+  return { kind: "later", text: "Upcoming" };
+}
+function billList() {
+  return d.bills
+    .map((b, i) => ({ b, i, ...billStatus(b) }))
+    .sort((a, b) => a.b[2].localeCompare(b.b[2]));
+}
+function billAlerts() {
+  return billList().filter((x) => ["late", "urgent", "soon"].includes(x.kind));
+}
+function billNotice() {
+  const alerts = billAlerts(),
+    first = alerts[0];
+  if (!first)
+    return row(
+      "Bills",
+      "Calendar",
+      "Bills",
+      d.bills.some((b) => !b[3])
+        ? "Nothing due in the next 7 days"
+        : "Add a payment reminder",
+    );
+  return btn(
+    "Bills",
+    icon("Bell") +
+      "<span class=grow>" +
+      esc(first.b[0]) +
+      "<small>" +
+      first.text +
+      (alerts.length > 1 ? " · " + (alerts.length - 1) + " more" : "") +
+      "</small></span>" +
+      (hidden ? "" : fmt(first.b[1])) +
+      icon("ChevronRight"),
+    "billNotice " + first.kind,
+  );
+}
+function billRow({ b, i, kind, text }) {
+  return btn(
+    "Bill:" + i,
+    tile(kind === "paid" ? "Check" : "Calendar") +
+      "<span class=grow>" +
+      esc(b[0]) +
+      "<small>" +
+      billDate(b[2]) +
+      '</small><small class="status ' +
+      kind +
+      '">' +
+      text +
+      "</small></span><b>" +
+      fmt(b[1]) +
+      "</b>" +
+      icon("ChevronRight"),
+    "line",
+  );
+}
+function billsView() {
+  const all = billList(),
+    pending = all.filter((x) => !x.b[3]),
+    paid = all.filter((x) => x.b[3]),
+    late = pending.filter((x) => x.kind === "late");
+  const day = billDay(),
+    m = day.slice(0, 7),
+    start = new Date(m + "-01T12:00"),
+    days = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate();
+  const calendar =
+    "<details class=billCalendar><summary>" +
+    monthName(m) +
+    " " +
+    m.slice(0, 4) +
+    " calendar</summary><div class=calendar>" +
+    [..."MTWTFSS"].map((x) => "<span>" + x + "</span>").join("") +
+    "<i></i>".repeat((start.getDay() + 6) % 7) +
+    Array.from({ length: days }, (_, i) => {
+      const key = m + "-" + pad(i + 1);
+      return (
+        '<span class="' +
+        (key === day ? "today " : "") +
+        (pending.some((x) => x.b[2] === key) ? "due" : "") +
+        '">' +
+        (i + 1) +
+        "</span>"
+      );
+    }).join("") +
+    "</div></details>";
+  return (
+    head("Bills", circle("AddBill", "Plus", "Add bill")) +
+    hero(
+      "Outstanding",
+      sum(pending, (x) => x.b[1]),
+      pending.length + " unpaid · " + late.length + " overdue",
+    ) +
+    btn(
+      "Alerts",
+      icon("Bell") +
+        "<span class=grow>Bill reminders<small>7 days and 2 days before each due date</small></span>" +
+        icon("ChevronRight"),
+      "billNotice",
+    ) +
+    (pending.length
+      ? [
+          ["Overdue", late],
+          [
+            "Due soon",
+            pending.filter((x) => ["urgent", "soon"].includes(x.kind)),
+          ],
+          ["Upcoming", pending.filter((x) => x.kind === "later")],
+        ]
+          .map(([label, list]) =>
+            list.length
+              ? "<h2 class=billHeading>" +
+                label +
+                "</h2>" +
+                list.map(billRow).join("")
+              : "",
+          )
+          .join("")
+      : "<p>No outstanding bills.</p>") +
+    btn("AddBill", "Add bill", "primary") +
+    calendar +
+    (paid.length
+      ? "<h2 class=billHeading>Paid</h2>" + paid.reverse().map(billRow).join("")
+      : "")
+  );
+}
+function scheduleText(date) {
+  if (!/^\d{4}-\d\d-\d\d$/.test(date)) return "Choose a due date.";
+  const dates = reminderDays
+    .map((n) => shift(date, -n))
+    .filter((x) => x >= billDay());
+  return (
+    (dates.length
+      ? "Reminders on " + dates.map(billDate).join(" and ") + "."
+      : "Both advance reminder dates have passed.") +
+    " If unconfirmed, overdue from " +
+    billDate(shift(date, 1)) +
+    "."
+  );
+}
+function editBill(i) {
+  const b = d.bills[i],
+    date = b?.[2] || shift(billDay(), 7);
+  sheet(
+    b ? "Edit bill" : "Add bill",
+    form(
+      "bill",
+      field(
+        "Bill name",
+        "n",
+        b?.[0] || "",
+        "text",
+        'maxlength=60 placeholder="e.g. Rent"',
+      ) +
+        cash("Amount (N$)", b ? b[1] / 100 : "") +
+        field(
+          "Due date",
+          "date",
+          date,
+          "date",
+          'min="1900-01-01" max="9998-12-31"',
+        ) +
+        "<p id=schedule role=status></p>",
+      "Save bill",
+    ),
+  );
+  dialog.querySelector("form").dataset.index = i ?? "";
+  const input = dialog.querySelector("[name=date]");
+  input.oninput = () =>
+    ($("#schedule").textContent = scheduleText(input.value));
+  input.oninput();
+}
+function billDetails(i) {
+  const b = d.bills[i],
+    status = billStatus(b);
+  sheet(
+    esc(b[0]),
+    "<h3>" +
+      fmt(b[1], true) +
+      "</h3><p>Due " +
+      billDate(b[2]) +
+      '</p><p class="status ' +
+      status.kind +
+      '">' +
+      status.text +
+      "</p>" +
+      (b[3] ? "" : "<p>" + scheduleText(b[2]) + "</p>") +
+      btn("ToggleBill:" + i, b[3] ? "Mark unpaid" : "Mark paid", "primary") +
+      "<p>Payment status only. Record the expense separately if needed.</p>" +
+      (!b[3] && b[2] > billDay()
+        ? btn("CalendarBill:" + i, "Add phone calendar reminders", "secondary")
+        : "") +
+      pair(
+        btn("EditBill:" + i, "Edit bill", "link"),
+        btn("DeleteBill:" + i, "Delete bill", "link"),
+      ),
+  );
+}
+function updateBill(i, next) {
+  const before = d.bills.slice();
+  if (next) d.bills[i] = next;
+  else d.bills.splice(i, 1);
+  if (!save()) {
+    d.bills = before;
+    return false;
+  }
+  dialog.close();
+  render();
+  return true;
+}
+function saveBill(f, n, v, date) {
+  if (!Number.isSafeInteger(v) || v <= 0)
+    return alert("Enter a positive amount.");
+  const i = f.dataset.index === "" ? d.bills.length : +f.dataset.index,
+    b = d.bills[i];
+  if (
+    updateBill(i, [n, v, date, b?.[3] || null, b?.[4] || crypto.randomUUID()])
+  )
+    billDetails(i);
+}
+function alertSheet() {
+  const alerts = billAlerts();
+  sheet(
+    "Bill reminders",
+    (alerts.length
+      ? alerts.map(billRow).join("")
+      : "<p>No overdue bills or payments due in the next 7 days.</p>") +
+      "<p>Headroom checks when you open it and while it’s running. Unpaid bills become overdue the day after the due date.</p><p>For alerts while closed, open a bill and add its reminders to your phone calendar.</p>" +
+      btn("Bills", "View bills", "primary"),
+  );
+}
+function calendarBill(i) {
+  const b = d.bills[i];
+  if (!b[4]) {
+    b[4] = crypto.randomUUID();
+    if (!save()) {
+      b.pop();
+      return;
+    }
+  }
+  const alarm = (n) => [
+    "BEGIN:VALARM",
+    "ACTION:DISPLAY",
+    "TRIGGER:-P" + n + "D",
+    "DESCRIPTION:Bill due in " + n + " days",
+    "END:VALARM",
+  ];
+  const title = b[0]
+    .replace(/[\\;,]/g, (c) => "\\" + c)
+    .replace(/[\r\n]/g, " ");
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Headroom//Bills//EN",
+    "BEGIN:VEVENT",
+    "UID:" + b[4] + "@headroom",
+    "DTSTAMP:" +
+      new Date().toISOString().replace(/[-:]/g, "").slice(0, 15) +
+      "Z",
+    "DTSTART:" + b[2].replaceAll("-", "") + "T090000",
+    "DURATION:PT15M",
+    "SUMMARY:" + title + " due",
+    "DESCRIPTION:Update your payment status in Headroom.",
+    ...reminderDays.flatMap(alarm),
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ];
+  const blob = new Blob([lines.join("\r\n") + "\r\n"], {
+    type: "text/calendar;charset=utf-8",
+  });
+  const url = URL.createObjectURL(blob);
+  sheet(
+    "Phone calendar",
+    "<p>Import this event for " +
+      billDate(b[2]) +
+      ' at 09:00 local time. It includes the bill name and two alerts, 7 and 2 days before. Check both alerts after import.</p><p>Calendar entries are separate. If you edit, delete or pay early, update the event in your calendar too.</p><a class="primary calendarLink" download="Headroom-bill.ics" href="' +
+      url +
+      '">Download calendar event</a>',
+  );
+  setTimeout(() => URL.revokeObjectURL(url), 300000);
+}
+function refreshBillDay() {
+  if (mode === "demo" || document.hidden || dialog.open) return;
+  if (billDay() === now) return remindBills();
+  now = billDay();
+  if (["Home", "Bills", "Profile"].includes(page)) render();
+}
+document.addEventListener("visibilitychange", refreshBillDay);
+window.addEventListener("pageshow", refreshBillDay);
+setInterval(refreshBillDay, 30000);
+// Show each reminder stage once, even if the app was closed on the exact date.
+function remindBills() {
+  if (mode !== "personal" || document.hidden || dialog.open) return;
+  const alerts = billAlerts();
+  const day = billDay();
+  const key = "headroom-bill-alerts";
+  const seen = JSON.parse(localStorage.getItem(key) || "[]");
+  const due = alerts.map(({ b }) => {
+    const days = (Date.parse(b[2]) - Date.parse(day)) / 86400000;
+    const stage =
+      days < 0 ? "late" : days === 0 ? "today" : days <= 2 ? "two" : "week";
+    return [b[4] || b[0], b[2], stage].join("|");
+  });
+  const fresh = alerts.filter((_, i) => !seen.includes(due[i]));
+  const previous = $(".billToast");
+  if (!fresh.length) {
+    if (!due.length && seen.length) localStorage.removeItem(key);
+    if (previous && previous.dataset.ids !== JSON.stringify(due))
+      previous.remove();
+    return;
+  }
+  if (
+    !["Home", "Bills", "Profile", "Budget", "Insights", "Accounts"].includes(
+      page,
+    )
+  )
+    return;
+  previous?.remove();
+  const toast = document.createElement("div");
+  toast.className = "billToast";
+  toast.role = "status";
+  toast.dataset.ids = JSON.stringify(due);
+  const first = fresh[0];
+  toast.innerHTML =
+    btn(
+      "Alerts",
+      icon("Bell") +
+        "<span>" +
+        esc(first.b[0]) +
+        " · " +
+        first.text +
+        (fresh.length > 1 ? " + " + (fresh.length - 1) + " more" : "") +
+        "</span>",
+    ) + circle("DismissAlert", "X", "Dismiss reminder");
+  document.body.append(toast);
+  try {
+    localStorage.setItem(key, toast.dataset.ids);
+  } catch {}
+  setTimeout(() => toast.remove(), 8500);
+}
