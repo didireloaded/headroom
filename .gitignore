@@ -6,3 +6,5 @@ Headroom-*.json
 *.ics
 .firebase/
 *-debug.log
+.secret.local
+*.runtimeconfig.json

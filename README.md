@@ -56,3 +56,11 @@ The account test intercepts the cloud bundle in an isolated browser and uses onl
 
 
 Run the checks locally against demo-headroom without production credentials. GitHub Actions is not configured. Deployment is separate. Use the authenticated Firebase CLI for reviewed changes with `firebase deploy --only firestore:rules,firestore:indexes --project headroom-ff8b4`. The public frontend is served by Sites. The app currently has no server scheduler, background push service or hosted AI provider.
+
+## Genkit greeting
+
+The Node 22 backend in functions/ provides a server-only Genkit smoke test. It uses the requested @genkit-ai/googleai plugin and Gemini 3.1 Flash-Lite. The plugin is deprecated upstream. Evaluate @genkit-ai/google-genai before expanding this into financial features. The existing on-device assistant does not call this greeting.
+
+Run npm ci and npm test in functions/. Tests intercept the model HTTP request. With a new server-side GOOGLE_GENAI_API_KEY available, npm run hello -- Chris makes one actual Gemini request and prints the result. A live request may incur charges. Never place the key in dist, source control, a client-side build variable or a chat.
+
+Firebase callable helloFlow expects a verified user, a valid App Check token and a name. Production requires billing-enabled Functions, a configured App Check provider and a new secret. From the repository root use firebase functions:secrets:set GOOGLE_GENAI_API_KEY --project headroom-ff8b4 at the secure prompt, then deploy only functions:helloFlow when ready. The greeting uses no Firestore records. The function runs in Frankfurt, which does not guarantee Gemini processing in the same region.
