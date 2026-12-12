@@ -9,13 +9,15 @@ export const nameSchema = z
   .regex(/^[\p{L}\p{M} .’'-]+$/u);
 export const model = "gemini-3.1-flash-lite";
 
-export function createHelloFlow(apiKey) {
+export function createAI(apiKey) {
   if (!apiKey?.trim()) throw new Error("GOOGLE_GENAI_API_KEY is required");
-  const ai = genkit({
+  return genkit({
     plugins: [googleAI({ apiKey })],
     model: googleAI.model(model),
   });
-
+}
+export function createHelloFlow(apiKey) {
+  const ai = createAI(apiKey);
   return ai.defineFlow(
     {
       name: "helloFlow",

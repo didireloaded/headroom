@@ -1999,3 +1999,44 @@ dialog:has(#authStatus) .link + .link {
   border-radius: 50%;
   background: var(--accent);
 }
+
+dialog:has(.expenseDraft),
+dialog:has(.aiPreview),
+dialog:has([data-form="voice"]) {
+  max-height: 90dvh;
+  overflow-y: auto;
+}
+.expenseDraft {
+  padding-block: 12px 2px;
+  border-block-start: 1px solid var(--light);
+}
+.expenseDraft div {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 10px;
+}
+.expenseDraft input,
+.expenseDraft select {
+  min-width: 0;
+  min-height: 44px;
+}
+#batchTotal {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel);
+  color: var(--link);
+  padding-block: 8px;
+}
+.expenseDraft :is(select, input) {
+  scroll-margin-top: 60px;
+}
+.aiPreview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  line-height: 1.5;
+}
+#voiceNote:empty {
+  display: none;
+}

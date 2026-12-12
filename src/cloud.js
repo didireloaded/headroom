@@ -257,3 +257,26 @@ window.headroomCloud = {
   backup,
   restore,
 };
+
+import {
+  initializeAppCheck,
+  ReCaptchaEnterpriseProvider,
+} from "firebase/app-check";
+import { getFunctions, httpsCallable } from "firebase/functions";
+import { appCheckSiteKey } from "./assistant.json";
+if (appCheckSiteKey && !testing) {
+  let invoke;
+  window.headroomCloud.assist = async (flow, input) => {
+    if (!auth.currentUser?.emailVerified) throw Error("auth");
+    if (!invoke) {
+      initializeAppCheck(app, {
+        provider: new ReCaptchaEnterpriseProvider(appCheckSiteKey),
+        isTokenAutoRefreshEnabled: true,
+      });
+      invoke = httpsCallable(getFunctions(app, "europe-west3"), "headroomAI", {
+        timeout: 37000,
+      });
+    }
+    return (await invoke({ flow, input })).data;
+  };
+}

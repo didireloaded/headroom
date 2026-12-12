@@ -1,8 +1,9 @@
-const cacheName = "headroom-v12",
+const cacheName = "headroom-v13",
   files = [
     "/",
     "/style.css",
     "/app.js",
+    "/assistant.js",
     "/records.js",
     "/cloud.js",
     "/account.js",

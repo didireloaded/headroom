@@ -552,7 +552,7 @@ function moneyReply(question, semantic, previous) {
     "Transactions",
   );
 }
-function message([question, title, meta]) {
+function message([question, title, meta], index = d.history.length - 1) {
   return (
     "<article class=turn><div class=question>" +
     esc(question) +
@@ -570,6 +570,9 @@ function message([question, title, meta]) {
             pair("<span>" + esc(k) + "</span>", "<b>" + esc(v) + "</b>"),
           )
           .join("") +
+        (canAssist() && meta.rows?.length
+          ? btn("AIExplain:" + index, "Explain with Gemini", "link")
+          : "") +
         (meta.source
           ? "<small>" + esc(meta.day) + " · " + esc(meta.source) + "</small>"
           : "") +

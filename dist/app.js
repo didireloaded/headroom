@@ -778,6 +778,7 @@ function revealReceipt(img, lines, total, merchant) {
     fields = form.elements;
   fields.v.value = total || "";
   fields.n.value = merchant?.slice(0, 70) || "";
+  receiptAssist(form, lines);
   const raw = lines.join(" ");
   const match =
     raw.match(/\b(\d{4})[-/](\d\d)[-/](\d\d)\b/) ||
@@ -1592,11 +1593,29 @@ async function action(a, i) {
       return;
     }
     case "Voice":
-      return sheet(
-        "Voice entry",
-        "<p>Use the microphone on your phone keyboard to dictate the amount followed by the merchant, e.g. “52.50 Spar”.</p>" +
-          form("voice", field("Expense", "n"), "Review expense"),
+      return voiceEntry();
+    case "VoiceEdit":
+      return voiceEntry(dialog.querySelector("form").dataset.source);
+    case "AIExplain":
+      return explainAnswer(d.history.length - 1 - Number(i));
+    case "AIVoice": {
+      const f = dialog.querySelector("form");
+      if (!f.reportValidity()) return;
+      const transcript = f.elements.n.value.trim();
+      if (!transcript) return;
+      return requestAI(
+        "voiceExpenseFlow",
+        { transcript },
+        transcript,
+        ({ entries }) => {
+          if (entries.length) return reviewExpenses(entries, transcript);
+          voiceEntry(transcript);
+          $("#voiceNote").textContent =
+            "Check the amounts and use one price per expense.";
+        },
+        () => voiceEntry(transcript),
       );
+    }
     case "Kind":
       page = i;
       history.replaceState({ n: i, i: "", mode }, "", "#" + i);
@@ -1754,6 +1773,7 @@ document.onclick = (e) => {
   }
 };
 document.oninput = (e) => {
+  if (e.target.closest(".expenseDraft")) return updateTotal();
   let t = e.target;
   if (t.id === "search" || t.id === "filter") {
     const filter = $("#filter").value,
@@ -1823,16 +1843,17 @@ document.onsubmit = async (e) => {
     case "month":
       month = o.m;
       break;
-    case "voice":
-      let match = n.match(/^([0-9]+(?:[.,][0-9]{1,2})?)\s+(.+)$/);
-      if (!match) return alert("Use an amount followed by a merchant.");
-      dialog.close();
-      go("Expense");
-      const amount = match[1].replace(",", ".");
-      main.querySelector("[name=v]").value = amount;
-      f = main.querySelector("form");
-      f.elements.n.value = match[2];
-      return;
+    case "batch":
+      return saveBatch(f, o);
+    case "voice": {
+      const entries = parseVoice(n);
+      if (!entries) {
+        $("#voiceNote").textContent =
+          "Use digits and one amount per expense, like Taxi 50, petrol 200. Enter up to ten expenses.";
+        return;
+      }
+      return reviewExpenses(entries, n);
+    }
     case "practice":
       return action("Again");
     case "entry":
