@@ -323,7 +323,9 @@ function remindBills() {
   if (mode !== "personal" || document.hidden || dialog.open) return;
   const alerts = billAlerts();
   const day = billDay();
-  const key = "headroom-bill-alerts";
+  const key =
+    "headroom-bill-alerts" +
+    (sync.active ? ":" + headroomCloud.user().uid : "");
   let seen = [];
   try {
     const value = JSON.parse(localStorage.getItem(key));

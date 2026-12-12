@@ -96,7 +96,10 @@ let mode = "demo",
   hasPersonal = false,
   saving = false;
 async function load(space) {
-  const current = await records.load(space);
+  const current =
+    space === "personal" && sync.active
+      ? sync.get()
+      : await records.load(space);
   if (space === "personal" && !current) throw new Error("Missing profile");
   snapshot = current;
   mode = space;
@@ -109,7 +112,10 @@ async function save() {
   if (saving) return false;
   saving = true;
   try {
-    snapshot = await records.write(mode, snapshot, d);
+    snapshot =
+      mode === "personal" && sync.active
+        ? await sync.write(snapshot, d)
+        : await records.write(mode, snapshot, d);
     return true;
   } catch (error) {
     d = snapshot ? structuredClone(snapshot.data) : records.prepare(sample());
@@ -136,17 +142,20 @@ async function start() {
     await records.open();
     hasPersonal =
       !!(await records.read("personal")) || localStorage.personal !== undefined;
+    const locked = localStorage.space === "locked";
     page =
-      localStorage.space || hasPersonal || localStorage.demo
+      !locked && (localStorage.space || hasPersonal || localStorage.demo)
         ? "Home"
         : "Welcome";
     await load(
-      localStorage.space === "personal" || (!localStorage.space && hasPersonal)
+      (localStorage.space === "personal" && hasPersonal) ||
+        (!localStorage.space && hasPersonal)
         ? "personal"
         : "demo",
     );
     history.replaceState({ n: page, mode }, "", location.pathname);
     render();
+    if (locked) await accountAction("open");
   } catch {
     recovery();
   }
@@ -563,7 +572,12 @@ function profileView() {
       ["Debts", "Wallet", "#ff748a", count(d.debts, "debt")],
     ]) +
     group("Tools & settings", [
-      ["Headroom account", "Settings", "#428aff", "Sign-in"],
+      [
+        "Headroom account",
+        "Settings",
+        "#428aff",
+        sync.active ? "Sync" : "Sign-in",
+      ],
       ["Ask Headroom", "Sparkle", "#428aff"],
       [
         "Business",
@@ -885,7 +899,7 @@ function welcome() {
   return `<section class=intro><div class=brand>${icon("Check")} headroom</div>
 <h1>More room<br>to live.</h1>
 <div class=deck aria-hidden=true><div class=slip>BLUE CUP COFFEE<hr>Cappuccino<br>Almond croissant<br>Iced tea<hr>N$119.00</div><div class=pass>${icon("Sparkle")} headroom<b>•••• &nbsp; •••• &nbsp; ••••</b></div></div>
-<div>${btn("Setup", "Get started " + icon("ArrowUpRight"), "primary") + btn("Explore", "Explore the demo", "secondary") + btn("Headroom account", "Sign in", "link")}</div></section>`;
+<div>${btn("Setup", "Get started " + icon("ArrowUpRight"), "primary") + btn("Explore", "Explore the demo", "secondary") + btn("Headroom account", localStorage.space === "locked" ? "Unlock or sign in" : "Sign in", "link")}</div></section>`;
 }
 function setup() {
   return (
@@ -997,7 +1011,11 @@ function view() {
         "<p>Clearing site data removes local records. Back up first in Profile → Headroom account. JSON exports are unencrypted. Install from the browser menu or use Share → Add to Home Screen on iPhone.</p>" +
         btn(
           "Switch",
-          mode === "demo" ? "Start personal tracker" : "Open demo",
+          sync.active
+            ? "Lock tracker"
+            : mode === "demo"
+              ? "Start personal tracker"
+              : "Open demo",
           "primary",
         ) +
         btn("Export", "Export records (JSON)", "secondary")
@@ -1270,6 +1288,19 @@ function render() {
   let previous = main.dataset.page;
   main.dataset.page = page;
   main.innerHTML = view();
+  if (sync.active && ["Home", "Profile"].includes(page)) {
+    main
+      .querySelector("header > :last-child")
+      ?.insertAdjacentHTML(
+        "beforebegin",
+        btn(
+          "Headroom account",
+          '<span data-sync role="status">' + esc(sync.message) + "</span>",
+          "syncState",
+        ),
+      );
+    queueMicrotask(sync.resume);
+  }
   if (mode === "personal") remindBills();
   else $(".billToast")?.remove();
   if (page === "Ask Headroom") {
@@ -1393,7 +1424,7 @@ const confirmAction = (n, msg, a) =>
       btn("Close", "Cancel", "secondary"),
   );
 async function action(a, i) {
-  if (saving || !d) return;
+  if (saving || !d || dialog.dataset.busy) return;
   switch (a) {
     case "Headroom account":
       return accountAction("open");
@@ -1607,6 +1638,7 @@ async function action(a, i) {
     case "Rename":
       return sheet("Edit profile", form("rename", field("Name", "n", d.name)));
     case "Switch":
+      if (sync.active && mode === "personal") return sync.lock();
       if (mode === "demo" && !hasPersonal) {
         dialog.close();
         return go("Setup");
@@ -1621,7 +1653,7 @@ async function action(a, i) {
       selected = -1;
       try {
         await load(mode === "demo" ? "personal" : "demo");
-        localStorage.space = mode;
+        localStorage.space = sync.active ? "locked" : mode;
       } catch {
         return recovery();
       }
@@ -1753,7 +1785,7 @@ document.oninput = (e) => {
 };
 document.onsubmit = async (e) => {
   e.preventDefault();
-  if (saving || !d) return;
+  if (saving || !d || dialog.dataset.busy) return;
   let f = e.target,
     o = Object.fromEntries(new FormData(f)),
     n = o.n?.trim(),

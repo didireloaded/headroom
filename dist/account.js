@@ -48,24 +48,75 @@ function accountSheet(view = "", message = "") {
               ),
               button("reset", "Forgot password?", "link"),
             )) +
-        "<p>Sign in for encrypted backups. Your tracker stays on this device when you sign out.</p>",
+        "<p>Sign in to unlock encrypted sync. A device-only tracker stays separate until you move it.</p>",
     );
     return;
   }
   const label = "<p>" + esc(user.email) + "</p>";
   let content;
-  if (!user.emailVerified)
+  if (view === "deleteAccount") {
+    const password = user.providerData.some((p) => p.providerId === "password");
     content =
-      "<p>Verify your email to use cloud backups.</p>" +
+      "<p>Permanently delete this Firebase account, synced tracker, and every cloud backup. Copies on other devices and exported files may remain. Save an export first.</p>" +
+      form(
+        "cloud",
+        "<input type=hidden name=operation value=deleteAccount>" +
+          field(
+            "Type DELETE to confirm",
+            "confirm",
+            "",
+            "text",
+            "pattern=DELETE autocomplete=off",
+          ) +
+          (password
+            ? "<label>Account password<input type=password name=password required autocomplete=current-password></label>"
+            : "<p>Confirm with Google.</p>"),
+        "Permanently delete account",
+      ) +
+      button("home", "Cancel");
+  } else if (!user.emailVerified)
+    content =
+      "<p>Verify your email to unlock encrypted sync.</p>" +
       button("refresh", "I’ve verified my email", "primary") +
       button("verify", "Send verification email");
-  else if (view === "backup" || view === "restore") {
+  else if (["unlock", "setup", "move"].includes(view)) {
+    const create = view !== "unlock";
+    content =
+      "<p>" +
+      (create
+        ? (view === "move"
+            ? "Move the personal tracker and its journal into this account. This removes the unprotected copy on this device. "
+            : "Create a private tracker for this account. ") +
+          "Your records and chat will sync encrypted. Keep this passphrase safe. An email reset cannot recover it."
+        : "Enter your sync passphrase. New devices need an internet connection the first time.") +
+      "</p>" +
+      form(
+        "cloud",
+        '<input type=hidden name=operation value="' +
+          view +
+          '">' +
+          (view === "setup"
+            ? field("Your name", "n", "", "text", "maxlength=60") +
+              cash("Opening balance (N$)", 0)
+            : "") +
+          '<label>Sync passphrase<input type=password name=pass minlength=12 required autocomplete=off placeholder="At least 12 characters"></label>' +
+          (create
+            ? "<label>Confirm passphrase<input type=password name=again required autocomplete=off></label>"
+            : ""),
+        view === "move"
+          ? "Move and encrypt"
+          : create
+            ? "Create and sync"
+            : "Unlock tracker",
+      ) +
+      button("home", "Cancel");
+  } else if (view === "backup" || view === "restore") {
     const create = view === "backup";
     content =
       "<p>" +
       (create
         ? "Save a new encrypted copy of this device’s personal tracker without chat history. Keep this separate passphrase safe. A password reset can’t recover it."
-        : "Open the latest encrypted backup on this device. Use the passphrase you chose when backing up.") +
+        : "Use your backup passphrase to start encrypted sync from the latest backup. If you already have a synced tracker, unlock it instead.") +
       "</p>" +
       form(
         "cloud",
@@ -78,35 +129,60 @@ function accountSheet(view = "", message = "") {
         create ? "Encrypt and back up" : "Restore on this device",
       ) +
       button("home", "Cancel");
-  } else
+  } else if (sync.active) {
     content =
-      mode === "personal"
-        ? "<p>Your tracker stays on this device. Save an encrypted copy to Firestore whenever you want a backup.</p>" +
-          button("backup", "Back up personal tracker", "primary")
-        : hasPersonal
-          ? "<p>Switch to your personal tracker to back up your records. Demo records stay separate.</p>"
-          : button("restore", "Restore latest backup", "primary") +
-            button("setup", "Start a new tracker");
+      "<p data-sync role=status>" +
+      esc(sync.message) +
+      "</p>" +
+      (sync.conflict
+        ? "<p>Both devices changed. Compare them before resuming sync. JSON exports are unencrypted.</p>" +
+          btn("Export", "Export local JSON", "secondary") +
+          button("resolve", "Compare copies", "primary")
+        : button("retry", "Check sync")) +
+      button("backup", "Create separate backup") +
+      button("lock", "Lock tracker");
+  } else {
+    content =
+      button("unlock", "Unlock synced tracker", "primary") +
+      (hasPersonal
+        ? button("move", "Move device tracker to this account")
+        : "") +
+      button("setup", "Create synced tracker") +
+      (!hasPersonal ? button("restore", "Restore earlier backup", "link") : "");
+  }
   sheet(
     "Headroom account",
     label +
       status +
       content +
       button("logout", "Sign out", "link") +
-      "<p>Signing out leaves local records on this device.</p>",
+      button("deleteAccount", "Delete account", "link") +
+      "<p>Signing out locks synced records. Device-only trackers remain available.</p>",
   );
 }
 async function accountAction(op, o = {}) {
   const cloud = window.headroomCloud;
   if (!cloud) return accountSheet();
   if (
-    ["register", "reset", "email", "backup", "restore", "home"].includes(op) &&
+    [
+      "deleteAccount",
+      "register",
+      "reset",
+      "email",
+      "backup",
+      "restore",
+      "home",
+      "move",
+      "unlock",
+      "setup",
+    ].includes(op) &&
     !o.operation
   )
     return accountSheet(op);
-  if (op === "setup") {
-    dialog.close();
-    return go("Setup");
+  if (op === "lock") return sync.lock();
+  if (op === "retry") {
+    sync.retry();
+    return accountSheet();
   }
   if (dialog.dataset.busy) return;
   dialog.dataset.busy = "true";
@@ -118,6 +194,87 @@ async function accountAction(op, o = {}) {
   dialog.addEventListener("cancel", preventCancel);
   try {
     let message = "";
+    if (op === "deleteAccount") {
+      if (o.confirm !== "DELETE") throw Error("confirmation");
+      await cloud.erase(owner, o.password, async () => {
+        await records.erase(owner.uid);
+        localStorage.removeItem("headroom-bill-alerts:" + owner.uid);
+      });
+      return location.reload();
+    }
+    if (op === "resolve") {
+      const remote = await sync.review();
+      const summary = (title, p, other) => {
+        const total = sum(p.accounts, (x) => x[1]) + sum(p.tx, (x) => x.v);
+        const otherTx = new Map(other.tx.map((t) => [t.id, t]));
+        const changes = p.tx.filter(
+          (t) => JSON.stringify(t) !== JSON.stringify(otherTx.get(t.id)),
+        );
+        return (
+          moneyPair(title, total) +
+          "<p>" +
+          p.tx.length +
+          " transactions · " +
+          p.bills.length +
+          " bills</p>" +
+          changes
+            .slice(0, 3)
+            .map((t) => moneyPair(esc(t.n), t.v))
+            .join("")
+        );
+      };
+      return sheet(
+        "Compare copies",
+        "<p id=authStatus role=status>Balances and up to three differing entries per copy. Check budgets and bills separately.</p>" +
+          summary("This device", d, remote) +
+          summary("Cloud", remote, d) +
+          "<p>Your choice replaces the other copy. The previous version stays in encrypted storage on this device.</p>" +
+          btn("Cloud:accept", "Use cloud copy", "primary") +
+          btn("Cloud:keep", "Use this device’s copy", "secondary") +
+          btn("Cloud:home", "Cancel", "link"),
+      );
+    }
+    if (op === "accept" || op === "keep") {
+      await sync.resolve(op === "keep");
+      dialog.close();
+      render();
+      return;
+    }
+    if (["setup", "unlock", "move"].includes(op)) {
+      let source;
+      if (op !== "unlock") {
+        if (o.pass !== o.again) throw Error("mismatch");
+        if (op === "move") {
+          const guest = await records.load("personal");
+          if (
+            !guest ||
+            (mode === "personal" && snapshot.revision !== guest.revision)
+          )
+            throw Error("stale");
+          source = {
+            guest,
+            profile: guest.data,
+            log: await records.historyRows(),
+          };
+        } else {
+          const profile = blank();
+          profile.name = o.n.trim();
+          profile.accounts[0][1] = Math.round(+o.v * 100);
+          source = {
+            profile,
+            log: [
+              {
+                id: crypto.randomUUID(),
+                at: Date.now(),
+                changes: records.journal(null, profile),
+              },
+            ],
+          };
+        }
+      }
+      await sync.connect(o.pass, source);
+      return;
+    }
     if (op === "open") await cloud.ready;
     else if (op === "register") {
       await cloud.register(o.email.trim(), o.password);
@@ -135,7 +292,7 @@ async function accountAction(op, o = {}) {
       message = "If an account exists, look for a reset email.";
     } else if (op === "backup") {
       if (mode !== "personal" || o.pass !== o.again) throw Error("mismatch");
-      const current = await records.read("personal");
+      const current = sync.get();
       if (current.revision !== snapshot.revision) throw Error("stale");
       await cloud.backup(owner, o.pass, current.data);
       message = "Encrypted backup saved.";
@@ -144,21 +301,25 @@ async function accountAction(op, o = {}) {
         throw Error("stale");
       const profile = await cloud.restore(owner, o.pass);
       if (cloud.user()?.uid !== owner.uid) throw Error("auth");
-      await records.write("personal", undefined, profile);
-      hasPersonal = true;
-      await load("personal");
-      localStorage.space = "personal";
-      dialog.close();
-      page = "Home";
-      arg = "";
-      history.replaceState({ n: page, mode }, "", location.pathname);
-      render();
+      await sync.connect(o.pass, {
+        profile,
+        log: [
+          {
+            id: crypto.randomUUID(),
+            at: Date.now(),
+            changes: records.journal(null, profile),
+          },
+        ],
+      });
       return;
     }
     accountSheet("", message);
   } catch (error) {
     const msg =
       {
+        "auth/wrong-password": "Check your account password.",
+        incomplete:
+          "Deletion interrupted. Some records may already be removed. Reconnect and retry deletion.",
         "auth/invalid-credential": "Check your email and password.",
         "auth/weak-password": "Choose a stronger password.",
         "auth/email-already-in-use":
@@ -168,13 +329,17 @@ async function accountAction(op, o = {}) {
         "auth/unauthorized-domain":
           "Google sign-in isn’t enabled for this domain.",
         "auth/too-many-requests": "Too many attempts. Try again later.",
+        exists:
+          "This account already has synced records. Choose Unlock synced tracker.",
+        emptySync:
+          "No synced tracker yet. Create one or move this device’s tracker.",
         empty: "No backup found for this account.",
         size: "This profile is too large for cloud backup. Export your records instead.",
         stale: "Records changed. Reload before continuing.",
         mismatch: "The passphrases don’t match.",
       }[error.code || error.message] ||
       (error.name === "OperationError"
-        ? "Check your backup passphrase. Nothing was restored."
+        ? "Check your passphrase. Nothing was changed."
         : "Couldn’t complete that request. Check your connection and try again.");
     if (status && cloud.user() === owner) status.textContent = msg;
     else accountSheet("", msg);

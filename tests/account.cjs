@@ -69,39 +69,122 @@ const { chromium } = require("playwright"),
     );
     await click("Cloud:refresh");
     await click("Cloud:setup");
-    await p.fill("[name=n]", "Test profile");
-    await p.fill("[name=v]", "1240");
-    await click("Next");
-    await p.click("form .primary:not([type=button])");
+    await p.fill("dialog [name=n]", "Test profile");
+    await p.fill("dialog [name=v]", "1240");
+    const unlock = async (create = false) => {
+      await p.fill("dialog [name=pass]", pass);
+      if (create) await p.fill("dialog [name=again]", pass);
+      await submit();
+      await p.waitForSelector(".balance");
+      await p.waitForFunction(() => sync.message === "Synced");
+    };
+    await unlock(true);
+    if (process.env.SHOTS) await p.waitForTimeout(700);
+    if (process.env.SHOTS)
+      await p.screenshot({ path: process.env.SHOTS + "/dashboard.png" });
+    console.log("Synced first account");
+    const first = p;
+    p = await open();
+    await click("Headroom account");
+    await credentials();
+    await click("Cloud:unlock");
+    await p.fill("[name=pass]", pass + "x");
+    await submit();
+    await p.getByText(/Check your passphrase/).waitFor();
+    await unlock();
+    assert.equal(await p.evaluate(() => balance(-1)), 124000);
+    const spend = async (name) => {
+      await click("New");
+      await click("Expense");
+      await p.fill("[name=n]", name);
+      await p.fill("[name=v]", "50");
+      await p.click("form .primary");
+      await p.waitForSelector(".balance");
+    };
+    await p.context().setOffline(true);
+    await spend("offline taxi");
+    assert.equal(await p.evaluate(() => balance(-1)), 119000);
+    await p.context().setOffline(false);
+    await first.waitForFunction(() => balance(-1) === 119000);
+    console.log("Offline queue, reconnect and second device passed");
+    await p.waitForFunction(() => sync.message === "Synced");
+    const second = p;
+    await second.context().setOffline(true);
+    await spend("device two");
+    p = first;
+    await spend("device one");
+    await p.waitForFunction(() => sync.message === "Synced");
+    await second.context().setOffline(false);
+    await second.waitForFunction(() => sync.conflict);
+    assert.equal(await first.evaluate(() => d.tx[0].n), "device one");
+    assert.equal(await second.evaluate(() => d.tx[0].n), "device two");
+    p = second;
+    await click("Headroom account");
+    await click("Cloud:resolve");
+    await click("Cloud:accept");
+    await p.waitForFunction(() => d.tx[0].n === "device one" && !sync.conflict);
+    console.log("Offline conflict protected both versions");
+    p = first;
     await click("Profile");
     await click("Headroom account");
+    if (process.env.SHOTS) await p.waitForTimeout(700);
+    if (process.env.SHOTS)
+      await p.screenshot({ path: process.env.SHOTS + "/account.png" });
     await click("Cloud:backup");
     await p.fill("[name=pass]", pass);
     await p.fill("[name=again]", pass);
     await submit();
     await p.getByText("Encrypted backup saved.").waitFor();
+    const userId = await p.evaluate(() => headroomCloud.user().uid);
     await click("Cloud:logout");
     await p.waitForSelector("dialog [name=email]");
+    assert(!(await p.innerText("body")).includes("Test profile"));
+    await second.close();
+    const emulator =
+      "http://127.0.0.1:8082/v1/projects/demo-headroom/databases/(default)/documents/users/" +
+      userId +
+      "/sync/current";
+    // Simulate the previous release with only a manual backup in the emulator.
+    assert(
+      (
+        await fetch(emulator, {
+          method: "DELETE",
+          headers: { Authorization: "Bearer owner" },
+        })
+      ).ok,
+    );
     p = await open();
     await click("Headroom account");
     await credentials();
     await click("Cloud:restore");
     await p.fill("[name=pass]", pass + "x");
     await submit();
-    await p.getByText(/Check your backup passphrase/).waitFor();
+    await p.getByText(/Check your passphrase/).waitFor();
     await p.fill("[name=pass]", pass);
     await submit();
     await p.waitForSelector(".balance");
     assert.deepEqual(await p.evaluate(() => [mode, d.name, balance(-1)]), [
       "personal",
       "Test profile",
-      124000,
+      114000,
     ]);
     console.log(
       "Email signup, verification, logout, login, encrypted backup, wrong passphrase and clean-device restore passed",
     );
-    p = await open();
+    await p.waitForFunction(() => sync.message === "Synced");
     await click("Headroom account");
+    await click("Cloud:deleteAccount");
+    await p.fill("dialog [name=confirm]", "DELETE");
+    await p.fill("dialog [name=password]", pw);
+    await submit();
+    await p.waitForSelector("dialog [name=email]");
+    assert.equal(
+      (await fetch(emulator, { headers: { Authorization: "Bearer owner" } }))
+        .status,
+      404,
+    );
+    console.log("Reauthenticated account deletion passed");
+    p = first;
     const popup = p.waitForEvent("popup");
     await click("Cloud:google");
     const oauth = await popup;
@@ -110,7 +193,44 @@ const { chromium } = require("playwright"),
     await oauth.getByText("Auto-generate user information").click();
     await oauth.locator("button[type=submit]").last().click();
     await p.waitForSelector('[data-a="Cloud:logout"]');
-    console.log("Google popup sign-in passed");
+    await click("Cloud:unlock");
+    await p.fill("dialog [name=pass]", pass);
+    await submit();
+    await p.getByText(/No synced tracker yet/).waitFor();
+    assert(!(await p.innerText("body")).includes("Test profile"));
+    console.log("Google popup and account isolation passed");
+    await p.evaluate(() => {
+      const x = blank();
+      x.name = "Existing tracker";
+      x.accounts[0][1] = 18500;
+      localStorage.personal = JSON.stringify(x);
+      localStorage.space = "personal";
+    });
+    await p.reload();
+    await p.waitForSelector(".balance");
+    await click("Profile");
+    await click("Headroom account");
+    await click("Cloud:move");
+    await unlock(true);
+    assert.equal(await p.evaluate(() => balance(-1)), 18500);
+    assert(
+      await p.evaluate(
+        async () =>
+          !localStorage.personal &&
+          !(await records.read("personal")) &&
+          !(await records.read("vault:" + headroomCloud.user().uid)).data,
+      ),
+    );
+    await p.context().setOffline(true);
+    await spend("Offline lock");
+    await click("Headroom account");
+    await click("Cloud:lock");
+    await p.context().setOffline(false);
+    await p.waitForSelector('[data-a="Cloud:unlock"]');
+    await click("Cloud:unlock");
+    await unlock();
+    assert.equal(await p.evaluate(() => balance(-1)), 13500);
+    console.log("Migration, encryption, lock and persistent outbox passed");
   } finally {
     await browser.close();
   }

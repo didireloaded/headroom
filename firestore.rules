@@ -8,11 +8,31 @@ service cloud.firestore {
     function validBackup(data) {
       return data.keys().hasOnly(['version','createdAt','salt','iv','payload'])
         && data.keys().hasAll(['version','createdAt','salt','iv','payload'])
-        && data.version == 1 && data.createdAt == request.time
+        && validEnvelope(data);
+    }
+    function validEnvelope(data) {
+      return data.version == 1 && data.createdAt == request.time
         && data.salt is bytes && data.salt.size() == 16
         && data.iv is bytes && data.iv.size() == 12
         && data.payload is bytes && data.payload.size() > 16
         && data.payload.size() <= 900000;
+    }
+    function validState(data) {
+      return data.keys().hasOnly(['version','createdAt','salt','iv','payload','id','parent'])
+        && data.keys().hasAll(['version','createdAt','salt','iv','payload','id','parent'])
+        && data.id is string && data.id.matches('[a-f0-9-]{36}')
+        && validEnvelope(data);
+    }
+    match /users/{uid}/sync/current {
+      allow get: if owner(uid);
+      allow delete: if owner(uid) && request.auth.token.auth_time * 1000 > request.time.toMillis() - 300000;
+      allow create: if owner(uid) && validState(request.resource.data)
+        && request.resource.data.parent == null;
+      allow update: if owner(uid) && validState(request.resource.data)
+        && request.resource.data.parent == resource.data.id
+        && request.resource.data.id != resource.data.id
+        && request.resource.data.salt == resource.data.salt
+        && request.resource.data.iv != resource.data.iv;
     }
     match /users/{uid}/backups/{backupId} {
       allow get, delete: if owner(uid);

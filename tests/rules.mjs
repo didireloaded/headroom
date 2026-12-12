@@ -63,6 +63,54 @@ try {
   await assertFails(getDocs(collection(owner, path)));
   await assertFails(deleteDoc(ref(foreign)));
   await assertSucceeds(deleteDoc(ref(owner)));
+  const current = (db) => doc(db, "users/owner/sync/current");
+  const state = { ...data, id: crypto.randomUUID(), parent: null };
+  for (const db of [
+    foreign,
+    env.unauthenticatedContext().firestore(),
+    user("owner", false),
+  ]) {
+    await assertFails(setDoc(current(db), state));
+    await assertFails(getDoc(current(db)));
+  }
+  await assertSucceeds(setDoc(current(owner), state));
+  const iv = Bytes.fromUint8Array(crypto.getRandomValues(new Uint8Array(12)));
+  const update = { ...state, iv, parent: state.id, id: crypto.randomUUID() };
+  for (const change of [
+    { parent: null },
+    { parent: crypto.randomUUID() },
+    { salt: iv },
+    { payload: "plain" },
+    { iv: state.iv },
+    { id: state.id },
+    { extra: true },
+  ])
+    await assertFails(setDoc(current(owner), { ...update, ...change }));
+  await assertFails(setDoc(current(foreign), update));
+  await assertSucceeds(setDoc(current(owner), update));
+  await assertFails(setDoc(current(owner), update));
+  await assertFails(deleteDoc(current(foreign)));
+  await assertFails(
+    deleteDoc(
+      current(
+        env
+          .authenticatedContext("owner", { email_verified: true, auth_time: 1 })
+          .firestore(),
+      ),
+    ),
+  );
+  await assertSucceeds(
+    deleteDoc(
+      current(
+        env
+          .authenticatedContext("owner", {
+            email_verified: true,
+            auth_time: Math.floor(Date.now() / 1000),
+          })
+          .firestore(),
+      ),
+    ),
+  );
   console.log("Owner, verification, immutable writes and schema checks passed");
 } finally {
   await env.cleanup();

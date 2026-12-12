@@ -1,9 +1,14 @@
 import { initializeApp } from "firebase/app";
 import {
   getAuth,
+  onAuthStateChanged,
   GoogleAuthProvider,
   signInWithPopup,
   signOut,
+  deleteUser,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
+  EmailAuthProvider,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   sendEmailVerification,
@@ -12,8 +17,14 @@ import {
 } from "firebase/auth";
 import {
   getFirestore,
+  doc,
+  getDocFromServer,
+  onSnapshot,
+  runTransaction,
   Bytes,
   addDoc,
+  writeBatch,
+  getDocsFromServer,
   collection,
   getDocs,
   query,
@@ -21,7 +32,7 @@ import {
   limit,
   serverTimestamp,
   connectFirestoreEmulator,
-} from "firebase/firestore/lite";
+} from "firebase/firestore";
 import config from "./firebase.json";
 
 const testing = typeof EMULATORS !== "undefined" && EMULATORS === true;
@@ -102,8 +113,135 @@ async function restore(user, pass) {
   );
   return JSON.parse(new TextDecoder().decode(plain));
 }
+
+// Only ciphertext crosses the network. A retry with the same ID is a no-op.
+function current(uid) {
+  const user = auth.currentUser;
+  if (!user?.emailVerified || user.uid !== uid) throw Error("auth");
+  return doc(db, "users", uid, "sync", "current");
+}
+function unpack(snap) {
+  if (!snap.exists()) return null;
+  const { id, iv, salt, payload } = snap.data();
+  return {
+    id,
+    iv: iv.toUint8Array(),
+    salt: salt.toUint8Array(),
+    payload: payload.toUint8Array(),
+  };
+}
+async function fetchState(uid) {
+  return unpack(await getDocFromServer(current(uid)));
+}
+async function push(uid, base, state) {
+  if (state.payload.length > 900000) throw Error("size");
+  const ref = current(uid);
+  await runTransaction(db, async (tx) => {
+    const existing = (await tx.get(ref)).data()?.id || null;
+    if (existing === state.id) return;
+    if (existing !== base) throw Error("conflict");
+    tx.set(ref, {
+      version: 1,
+      id: state.id,
+      parent: base,
+      createdAt: serverTimestamp(),
+      iv: Bytes.fromUint8Array(state.iv),
+      salt: Bytes.fromUint8Array(state.salt),
+      payload: Bytes.fromUint8Array(state.payload),
+    });
+  });
+}
+function watch(uid, receive, fail) {
+  return onSnapshot(
+    current(uid),
+    { includeMetadataChanges: true },
+    (snap) => {
+      if (!snap.metadata.fromCache && !snap.metadata.hasPendingWrites)
+        receive(unpack(snap));
+    },
+    fail,
+  );
+}
+async function transform(bytes, stream) {
+  return new Uint8Array(
+    await new Response(
+      new Blob([bytes]).stream().pipeThrough(stream),
+    ).arrayBuffer(),
+  );
+}
+async function cipher(pass, salt, uid) {
+  const [, key] = await encryption(pass, salt, new Uint8Array(12), uid);
+  function params(id, iv) {
+    return {
+      name: "AES-GCM",
+      iv,
+      additionalData: encoder.encode(JSON.stringify(["sync", 1, uid, id])),
+    };
+  }
+  return {
+    async seal(data) {
+      const iv = crypto.getRandomValues(new Uint8Array(12)),
+        id = crypto.randomUUID();
+      const json = encoder.encode(JSON.stringify(data));
+      const bytes =
+        typeof CompressionStream === "function"
+          ? await transform(json, new CompressionStream("gzip"))
+          : json;
+      const encrypted = await crypto.subtle.encrypt(params(id, iv), key, bytes);
+      return { id, iv, salt, payload: new Uint8Array(encrypted) };
+    },
+    async open(state) {
+      const plain = await crypto.subtle.decrypt(
+        params(state.id, state.iv),
+        key,
+        state.payload,
+      );
+      const bytes = new Uint8Array(plain);
+      return JSON.parse(
+        new TextDecoder().decode(
+          bytes[0] === 31
+            ? await transform(bytes, new DecompressionStream("gzip"))
+            : bytes,
+        ),
+      );
+    },
+  };
+}
+async function erase(user, password, clearLocal) {
+  if (password)
+    await reauthenticateWithCredential(
+      user,
+      EmailAuthProvider.credential(user.email, password),
+    );
+  else await reauthenticateWithPopup(user, new GoogleAuthProvider());
+  await user.getIdToken(true);
+  if (auth.currentUser?.uid !== user.uid) throw Error("auth");
+  try {
+    if (user.emailVerified) {
+      let batch;
+      do {
+        const list = await getDocsFromServer(query(backups(user), limit(3)));
+        batch = writeBatch(db);
+        for (const snap of list.docs) batch.delete(snap.ref);
+        if (list.size < 3) batch.delete(current(user.uid));
+        await batch.commit();
+        if (list.size < 3) break;
+      } while (true);
+    }
+    await clearLocal();
+    await deleteUser(user);
+  } catch {
+    throw Error("incomplete");
+  }
+}
 window.headroomCloud = {
+  erase,
   ready: auth.authStateReady(),
+  observe: (fn) => onAuthStateChanged(auth, fn),
+  cipher,
+  push,
+  watch,
+  fetchState,
   user: () => auth.currentUser,
   email: (email, password) => signInWithEmailAndPassword(auth, email, password),
   register: (email, password) =>

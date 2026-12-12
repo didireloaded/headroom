@@ -21,19 +21,25 @@ Open http://127.0.0.1:8080 in a browser. For installation on a phone, deploy the
 - Scan receipts using on-device OCR. Check the suggested fields before saving.
 - Ask Headroom interprets supported finance questions with a local MiniLM model. Ledger functions calculate the answers. The first question downloads approximately 33 MB of model and runtime files.
 
-## Data and privacy
+## Device-only and synced trackers
 
-Headroom uses IndexedDB on this origin. A profile revision and its balanced journal entries commit together. Transfer legs remain linked and corrections record reversing entries. The first load imports the existing browser profile if present. The original localStorage copy stays on the device as a migration safeguard. It stops receiving updates. Close older tabs before using the new version.
+Use **Profile → Headroom account** or **Sign in** from the welcome screen. Verify your email or sign in with Google. Choose **Move device tracker to this account** to encrypt the existing personal tracker and journal. Close older tabs first. The app removes the original local profile and journal in the same IndexedDB transaction that stores the encrypted copy. It then clears the old localStorage copy. An unlinked device-only tracker is unencrypted and remains accessible after signing out. Demo data stays separate.
 
-Local data is unencrypted. Signing out disconnects Firebase and leaves the tracker available on this device. Use a private browser profile on a trusted device. Clearing site data removes local records. JSON exports from Profile → Settings contain unencrypted data. Keep exports and receipt photos out of Git.
+Choose **Create synced tracker** to start fresh. On a second device choose **Unlock synced tracker** and supply the same passphrase. Each Firebase UID has a separate local encrypted copy. Opening the app again or signing out locks a synced tracker. Keep your passphrase in a password manager. Resetting the Firebase password cannot decrypt your records.
 
-## Firebase
+## Automatic sync
 
-The Headroom web client uses Firebase Authentication in headroom-ff8b4 with email/password or Google. Email accounts need verification for Firestore access. The Firebase web configuration in src/firebase.json identifies the public app. Never put admin keys or service-account files in the client.
+Headroom writes the encrypted current profile and journal to IndexedDB before acknowledging a local save. The current profile includes accounts, transactions, budgets, bills, goals, subscriptions and chat. Receipt photos stay off the server. Offline edits are queued as one current encrypted snapshot. Keep the tracker unlocked while reconnecting and wait for **Synced** before clearing browser data. A first unlock on a new device needs internet.
 
-From Profile → Headroom account, save an encrypted snapshot manually. Each backup creates a document under users/{uid}/backups in the default Frankfurt Firestore database. The verified owner can read it. Other users cannot. The app sends AES-GCM ciphertext, a salt, nonce, version and server timestamp. A separate passphrase derives the key using PBKDF2-SHA256 with 600,000 iterations. Choose a strong, unique passphrase and store it safely. Account password resets cannot decrypt backups.
+The verified owner can access users/{uid}/sync/current in Firestore in Frankfurt. A snapshot carries a random ID, previous ID, timestamp, format version, salt, nonce and ciphertext. The app uses PBKDF2-SHA256 with 600,000 iterations and AES-256-GCM with the UID and snapshot ID authenticated. Compression uses browser gzip when available. Keys live in memory while unlocked. The server can observe metadata such as timing and size. The maximum ciphertext is 900,000 bytes. Above this limit new changes stay local and a warning appears.
 
-Each backup covers the current personal profile, excluding chat history and the local journal. The ciphertext limit is 900,000 bytes. Previous snapshots remain stored. To restore the latest one, sign in on a device without a personal tracker and enter the backup passphrase. Restore never overwrites a personal tracker. This release has no automatic sync or account-based locking of the device.
+A Firestore transaction checks the parent version before uploading. Remote changes wait while an editor is open. If both copies changed, compare the balances and up to three differing entries, export for safety and choose one complete version. There is no per-field merge. An encrypted archive of the displaced copy remains on that device. The app has no archive browser. JSON exports are unencrypted.
+
+## Backups and deletion
+
+A separate manual backup under users/{uid}/backups uses its own passphrase and excludes chat and the audit journal. Restore earlier backup starts a synced tracker only when no synced version exists. It uses the backup passphrase to initialize sync. Use Unlock for an existing synced account.
+
+Account deletion requires reauthentication and typing DELETE. It removes cloud backups, the synced document, this device’s vault and local conflict archives, then the Firebase login. The steps span multiple services. If interrupted, retry deletion. Other devices, standalone profiles and downloaded exports can retain data.
 
 ## Development and verification
 
@@ -47,3 +53,6 @@ firebase emulators:exec --project demo-headroom --only auth,firestore 'node test
 ```
 
 The account test intercepts the cloud bundle in an isolated browser and uses only the Firebase emulators. Firestore access policy lives in firestore.rules. Review and test it before deploying updates.
+
+
+GitHub Actions checks the static bundle and runs tests against demo-headroom without production credentials. Deployment is separate. Use the authenticated Firebase CLI for reviewed changes with `firebase deploy --only firestore:rules,firestore:indexes --project headroom-ff8b4`. The public frontend is served by Sites. The app currently has no server scheduler, background push service or hosted AI provider.

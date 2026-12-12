@@ -1973,3 +1973,29 @@ dialog:has(#authStatus) .link {
   min-height: 44px;
   justify-content: center;
 }
+
+.syncState {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+dialog:has(#authStatus) .link + .link {
+  margin-left: 12px;
+}
+.syncState {
+  max-width: 36%;
+  justify-content: flex-end;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+.syncState:before {
+  content: "";
+  flex: none;
+  height: 7px;
+  width: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}

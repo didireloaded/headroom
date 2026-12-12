@@ -197,5 +197,64 @@ const records = (() => {
     if (saved) prepare(saved.data);
     return saved;
   }
-  return { open, read, load, write, prepare };
+  const personalLog = () =>
+    IDBKeyRange.bound(["personal", 0], ["personal", Number.MAX_SAFE_INTEGER]);
+  function historyRows() {
+    return new Promise((resolve, reject) => {
+      const req = db
+        .transaction("journal")
+        .objectStore("journal")
+        .getAll(personalLog());
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  // Compare both revisions before replacing a guest profile with its encrypted copy.
+  function commit(key, prior, value, guest) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["profiles", "journal"], "readwrite");
+      const store = tx.objectStore("profiles");
+      let stale = false;
+      function verify(name, revision) {
+        const req = store.get(name);
+        req.onsuccess = () => {
+          if (req.result?.revision !== revision) {
+            stale = true;
+            tx.abort();
+          }
+        };
+      }
+      verify(key, prior?.revision);
+      if (guest) {
+        verify("personal", guest.revision);
+        store.delete("personal");
+        tx.objectStore("journal").delete(personalLog());
+      }
+      store.put(value, key);
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(stale ? Error("stale") : tx.error);
+    });
+  }
+  function erase(uid) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("profiles", "readwrite"),
+        store = tx.objectStore("profiles");
+      store.delete("vault:" + uid);
+      const prefix = "archive:" + uid + ":";
+      store.delete(IDBKeyRange.bound(prefix, prefix + "\uffff"));
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
+  }
+  return {
+    open,
+    read,
+    load,
+    write,
+    prepare,
+    commit,
+    historyRows,
+    journal,
+    erase,
+  };
 })();

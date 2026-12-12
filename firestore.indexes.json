@@ -1,0 +1,7 @@
+{
+ "indexes":[],
+ "fieldOverrides":[
+   {"collectionGroup":"sync","fieldPath":"payload","indexes":[]},
+   {"collectionGroup":"backups","fieldPath":"payload","indexes":[]}
+ ]
+}
