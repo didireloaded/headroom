@@ -833,21 +833,32 @@ function finishScan(t, old, priorBudget) {
 }
 function welcome() {
   return `<section class=intro><div class=brand>${icon("Check")} headroom</div>
-<div><h1>More room<br>to live.</h1><p>See what’s left to spend<br>after your bills are covered.</p></div>
+<div class=introCopy><h1>More room<br>to live.</h1><p>See what’s left to spend after your bills are covered.</p></div>
 <div class=deck aria-hidden=true><div class=slip>${icon("Check")}<i></i><i></i><i></i></div><div class=pass><span>${icon("Sparkle")} headroom</span><svg class=weave viewBox="0 0 280 170">${Array.from({ length: 16 }, (_, i) => `<path d="M -20 ${70 + i * 7} Q 60 ${185 + i * 5} 160 ${80 + i * 6} T 310 ${60 + i * 7}"/>`).join("")}</svg></div></div>
-<div>${hasPersonal ? btn("Start", "Open device tracker", "primary") : btn("Setup", "Get started", "primary")}${btn("Headroom account", localStorage.space === "locked" ? "Unlock or sign in" : "Sign in", "secondary") }<a class="legal" href="/privacy.html">Privacy &amp; terms</a></div></section>`;
+<div class=introActions>${hasPersonal ? btn("Start", "Open device tracker", "primary") : btn("Setup", "Get started", "primary")}${btn("Headroom account", localStorage.space === "locked" ? "Unlock or sign in" : "Sign in", "secondary") }<a class="legal" href="/privacy.html">Privacy &amp; terms</a></div></section>`;
 }
 function setup() {
   return (
     head("Set up Headroom") +
-    `<div class=setupPanel><form data-form=welcome>
-<section><div class=step>Step 1 of 2</div><h2>Let’s start with you</h2><p>Enter what you have today. Your records stay on this phone until you turn on sync.</p>
-${field("Your name", "n", "", "text", "maxlength=60 autocomplete=given-name") + cash("Opening balance (N$)", 0)}
-${btn("Next", "Continue", "primary")}</section>
-<section hidden><div class="step second">Step 2 of 2</div><h2>Plan your month</h2><p>Set a spending limit and adjust how much goes to each category.</p>
-${cash("Monthly budget (N$)", 0, "budget")}
+    `<div class=setupPanel data-step="1"><form data-form=welcome>
+<div class=setupProgress aria-label="Setup progress">
+  <span aria-current="step">01 <b>Your tracker</b></span>
+  <span>02 <b>Monthly budget</b></span>
+</div>
+<section>
+<div class=setupIcon>${icon("Wallet")}</div>
+<h2>Start with what you have</h2><p>Give your tracker a name and enter the balance you want to start with.</p>
+${field("Your name", "n", "", "text", "maxlength=60 autocomplete=given-name") + cash("Starting balance (N$)", 0)}
+${btn("Next", 'Continue ' + icon("ArrowUpRight"), "primary")}
+<small class=setupNote>Your tracker stays on this device until you turn on sync.</small>
+</section>
+<section hidden>
+<div class=setupIcon>${icon("ChartPie")}</div>
+<h2>Set a monthly budget</h2><p>Choose how much to spend this month, or start tracking with a budget of N$0.</p>
+${field("Monthly budget (N$)", "budget", 0, "number", "disabled")}
 <div id=split></div>
-<button class=primary>Start tracking</button>${btn("Previous", "Back", "link")}</section>
+<button class=primary>Start tracking</button>${btn("Previous", "Back to your tracker", "link")}
+</section>
 </form></div>`
   );
 }
@@ -901,7 +912,7 @@ function splitBudget() {
               '">',
           )
           .join("")
-      : "<p>Leave at zero to set a budget later.</p>";
+      : "";
   if (v > 0) updateSplit();
   return parts;
 }
@@ -1508,11 +1519,18 @@ async function action(a, i) {
         first.querySelector("input").focus();
         return;
       }
-      first.hidden = a === "Next";
-      last.querySelector("input").disabled = !first.hidden;
-      last.hidden = !first.hidden;
-      if (!$("#split").childElementCount) splitBudget();
-      const heading = (first.hidden ? last : first).querySelector("h2");
+      const next = a === "Next";
+      const panel = main.querySelector(".setupPanel");
+      panel.dataset.direction = next ? "forward" : "back";
+      panel.dataset.step = next ? "2" : "1";
+      const steps = panel.querySelectorAll(".setupProgress span");
+      steps[next ? 0 : 1].removeAttribute("aria-current");
+      steps[next ? 1 : 0].setAttribute("aria-current", "step");
+      first.hidden = next;
+      last.querySelector("input").disabled = !next;
+      last.hidden = !next;
+      if (next && !$("#split").childElementCount) splitBudget();
+      const heading = (next ? last : first).querySelector("h2");
       heading.tabIndex = -1;
       heading.focus({ preventScroll: true });
       scrollTo(0, 0);

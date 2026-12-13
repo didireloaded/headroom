@@ -1323,14 +1323,13 @@ body:has(.studio, .intro, .setupPanel) {
 @media (prefers-reduced-motion: no-preference) {
   .intro h1,
   .intro p,
-  .intro > div:last-child,
-  .setupPanel section:not([hidden]),
+  .introActions,
   #review,
   .summary {
     animation: enterFlow 320ms var(--flow) both;
   }
   .intro p { animation-delay: 35ms; }
-  .intro > div:last-child { animation-delay: 70ms; }
+  .introActions { animation-delay: 70ms; }
 
   .slip {
     animation: settleReceipt 560ms var(--flow) both;
@@ -2028,22 +2027,75 @@ dialog:has([data-form="voice"]) {
   margin: 14px auto 0;
   line-height: 1.4;
 }
-.step {
-  font-size: .85rem;
-  font-weight: 600;
+[data-page="Setup"] .setupPanel {
+  margin-top: clamp(8px, 4svh, 36px);
+  padding-top: 22px;
+  background: var(--paper);
+}
+.setupProgress {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: clamp(20px, 5svh, 44px);
+}
+.setupProgress span {
+  border-top: 3px solid var(--edge);
+  padding-top: 10px;
+  font-size: .8rem;
   color: var(--muted);
-  margin-bottom: 22px;
 }
-.step::after {
-  content: "";
+.setupProgress [aria-current] {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+.setupProgress b { margin-left: 4px; }
+.setupIcon {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 15px;
+  background: #3981f626;
+  color: var(--link);
+  margin-bottom: 14px;
+}
+.setupPanel h2 {
+  font-size: clamp(1.5rem, 6.6vw, 1.95rem);
+  line-height: 1.08;
+  letter-spacing: -.035em;
+}
+.setupPanel p { margin-bottom: 18px; }
+.setupPanel .primary svg {
+  margin-left: 6px;
+  width: 17px;
+  vertical-align: middle;
+}
+.setupNote {
   display: block;
-  height: 4px;
-  background: linear-gradient(to right, #428aff 49%, transparent 49% 51%, #9299ad55 51%);
-  border-radius: 4px;
-  margin-top: 10px;
+  margin: 13px 0 0;
+  text-align: center;
+  color: var(--muted);
 }
-.step.second::after {
-  background: linear-gradient(to right, #428aff 49%, transparent 49% 51%, #428aff 51%);
+.introCopy p { max-width: 24ch; }
+.introActions .primary { box-shadow: 0 8px 22px #03144746; }
+@media (prefers-reduced-motion: no-preference) {
+  .setupPanel section:not([hidden]) {
+    animation: setupArrival 265ms cubic-bezier(.2, .75, .25, 1) both;
+    --step-offset: 12px;
+  }
+  .setupPanel[data-direction="back"] section { --step-offset: -12px; }
+  .setupProgress span {
+    transition: border-color 200ms ease, color 200ms ease;
+  }
+  .introActions button,
+  .setupPanel .primary {
+    transition: scale 120ms ease;
+  }
+  .introActions button:active,
+  .setupPanel .primary:active { scale: .98; }
+  @keyframes setupArrival {
+    from { opacity: .4; translate: var(--step-offset) 0; }
+  }
 }
 [data-page="Settings"] .profileGroup small {
   max-width: 40%;
