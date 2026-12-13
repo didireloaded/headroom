@@ -2105,3 +2105,14 @@ dialog:has([data-form="voice"]) {
   .intro .deck { min-height: 208px; transform: scale(.73); }
   .intro h1 { margin-top: 12px; }
 }
+.legal {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  font-size: .9rem;
+  color: var(--link);
+}
+.intro .legal {color:white}
+@media (max-height: 630px) {
+  .intro .deck { min-height: 166px; transform: scale(.59); }
+}

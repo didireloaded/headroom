@@ -121,9 +121,10 @@ function current(uid) {
 }
 function unpack(snap) {
   if (!snap.exists()) return null;
-  const { id, iv, salt, payload } = snap.data();
+  const { id, parent, iv, salt, payload } = snap.data();
   return {
     id,
+    parent,
     iv: iv.toUint8Array(),
     salt: salt.toUint8Array(),
     payload: payload.toUint8Array(),
@@ -272,7 +273,7 @@ import {
   ReCaptchaEnterpriseProvider,
 } from "firebase/app-check";
 import { getFunctions, httpsCallable } from "firebase/functions";
-import { appCheckSiteKey, vapidKey } from "./assistant.json";
+import { appCheckSiteKey, vapidKey, cloudAssistant } from "./assistant.json";
 import { createReminders } from "./reminders.js";
 if (appCheckSiteKey && !EMULATORS) {
   let check;
@@ -283,10 +284,15 @@ if (appCheckSiteKey && !EMULATORS) {
     });
     return check;
   }
+  // Load anti-abuse checks only when accessing account or sync services.
+  window.headroomCloud.prepareAccount = ensureAppCheck;
+  onAuthStateChanged(auth, user => {
+    if (user) ensureAppCheck();
+  });
   if (vapidKey)
     window.headroomCloud.reminders = createReminders(app, auth, ensureAppCheck);
   let invoke;
-  window.headroomCloud.assist = async (flow, input) => {
+  if (cloudAssistant) window.headroomCloud.assist = async (flow, input) => {
     if (!auth.currentUser?.emailVerified) throw Error("auth");
     if (!invoke) {
       ensureAppCheck();

@@ -1,1 +1,5 @@
-{ "appCheckSiteKey": "", "vapidKey": "" }
+{
+  "appCheckSiteKey": "6Le4cUYuAAAAAAQovtyM8tVQA9Q7BiAeeprimM1V",
+  "vapidKey": "",
+  "cloudAssistant": false
+}

@@ -48,7 +48,8 @@ function accountSheet(view = "", message = "") {
               ),
               button("reset", "Forgot password?", "link"),
             )) +
-        "<p>Sign in to unlock encrypted sync. A device-only tracker stays separate until you move it.</p>",
+        '<p>Sign in to unlock encrypted sync. A device-only tracker stays separate until you move it.</p>' +
+        '<a class="legal" href="/privacy.html" target="_blank" rel="noopener">Privacy &amp; terms</a>',
     );
     return;
   }
@@ -275,7 +276,10 @@ async function accountAction(op, o = {}) {
       await sync.connect(o.pass, source);
       return;
     }
-    if (op === "open") await cloud.ready;
+    if (op === "open") {
+      cloud.prepareAccount?.();
+      await cloud.ready;
+    }
     else if (op === "register") {
       await cloud.register(o.email.trim(), o.password);
       await cloud.verify();

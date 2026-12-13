@@ -480,6 +480,7 @@ function settingsView() {
     group("Privacy & storage", [
       ["How data is saved", "FileText", "#44bdd2", "", "", "StorageInfo"],
       ["Download a copy", "Download", "#428aff", "", "", "ExportInfo"],
+      ["Privacy & terms", "FileText", "#a284ff", "", "", "Legal"],
       ["Check for updates", "Repeat", "#20bf93", "", "", "CheckUpdate"],
     ]);
 }
@@ -834,7 +835,7 @@ function welcome() {
   return `<section class=intro><div class=brand>${icon("Check")} headroom</div>
 <div><h1>More room<br>to live.</h1><p>See what’s left to spend<br>after your bills are covered.</p></div>
 <div class=deck aria-hidden=true><div class=slip>${icon("Check")}<i></i><i></i><i></i></div><div class=pass><span>${icon("Sparkle")} headroom</span><svg class=weave viewBox="0 0 280 170">${Array.from({ length: 16 }, (_, i) => `<path d="M -20 ${70 + i * 7} Q 60 ${185 + i * 5} 160 ${80 + i * 6} T 310 ${60 + i * 7}"/>`).join("")}</svg></div></div>
-<div>${hasPersonal ? btn("Start", "Open device tracker", "primary") : btn("Setup", "Get started", "primary")}${btn("Headroom account", localStorage.space === "locked" ? "Unlock or sign in" : "Sign in", "secondary")}</div></section>`;
+<div>${hasPersonal ? btn("Start", "Open device tracker", "primary") : btn("Setup", "Get started", "primary")}${btn("Headroom account", localStorage.space === "locked" ? "Unlock or sign in" : "Sign in", "secondary") }<a class="legal" href="/privacy.html">Privacy &amp; terms</a></div></section>`;
 }
 function setup() {
   return (
@@ -1598,6 +1599,8 @@ async function action(a, i) {
       render();
       scrollTo(0, 0);
       return;
+    case "Legal":
+      return location.assign("/privacy.html");
     case "InstallHelp":
       return sheet("Add to Home Screen", "<p>On iPhone, open Headroom in Safari. Tap Share, choose Add to Home Screen, then tap Add.</p><p>On Android, open Chrome’s menu and choose Install app or Add to Home screen.</p><p>Use the same browser and sync your records first. An installed app may have separate storage.</p>");
     case "StorageInfo":

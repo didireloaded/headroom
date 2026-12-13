@@ -205,6 +205,14 @@ const sync = (() => {
         return synced(s);
       }
       if (s.item.base !== s.item.state.id) throw Error("conflict");
+      // A listener can deliver the previous head after a reconnect write
+      // resolves. Confirm skipped or out-of-order revisions before applying.
+      if (remote.parent !== s.item.base) {
+        remote = await cloud.fetchState(s.uid);
+        check(s);
+        if (!remote) return status("Cloud copy unavailable · Device copy retained");
+        if (remote.id === s.item.base) return synced(s);
+      }
       // Don't replace records under an open editor or an indexed transaction route.
       if (!canApply()) {
         pendingRemote = remote;

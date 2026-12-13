@@ -223,6 +223,7 @@ const { chromium } = require("playwright"),
     );
     await p.context().setOffline(true);
     await spend("Offline lock");
+    assert.equal(await p.evaluate(() => balance(-1)), 13500);
     await click("Headroom account");
     await click("Cloud:lock");
     await p.context().setOffline(false);
