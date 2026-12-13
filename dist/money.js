@@ -552,9 +552,9 @@ function moneyReply(question, semantic, previous) {
     "Transactions",
   );
 }
-function message([question, title, meta], index = d.history.length - 1) {
+function message([question, title, meta], index = d.history.length - 1, fresh = false) {
   return (
-    "<article class=turn><div class=question>" +
+    `<article class=turn ${fresh ? "data-new" : ""}><div class=question>` +
     esc(question) +
     "</div><div class=reply>" +
     icon("Sparkle") +
@@ -628,6 +628,7 @@ async function ask(q) {
   form.reset();
   area.querySelector(".greet")?.remove();
   const pending = document.createElement("div");
+  pending.className = "chatPending";
   pending.innerHTML =
     "<div class=question>" +
     esc(q) +
@@ -652,7 +653,7 @@ async function ask(q) {
     if (input) input.value = q;
     return;
   }
-  pending.outerHTML = message(item);
+  pending.outerHTML = message(item, undefined, true);
   form.inert = false;
   main.querySelector(".asks").inert = false;
   area.scrollTop = area.scrollHeight;
