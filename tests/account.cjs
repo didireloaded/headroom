@@ -172,8 +172,10 @@ const { chromium } = require("playwright"),
       "Email signup, verification, logout, login, encrypted backup, wrong passphrase and clean-device restore passed",
     );
     await p.waitForFunction(() => sync.message === "Synced");
-    await click("Headroom account");
-    await click("Cloud:deleteAccount");
+    await click("Profile");
+    await click("Settings");
+    await click("DeleteAccount");
+    assert.equal(await p.locator("dialog h2").innerText(), "Delete account");
     await p.fill("dialog [name=confirm]", "DELETE");
     await p.fill("dialog [name=password]", pw);
     await submit();

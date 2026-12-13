@@ -152,7 +152,7 @@ function accountSheet(view = "", message = "") {
       (!hasPersonal ? button("restore", "Restore earlier backup", "link") : "");
   }
   sheet(
-    "Headroom account",
+    view === "deleteAccount" ? "Delete account" : "Headroom account",
     label +
       status +
       content +

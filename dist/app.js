@@ -482,6 +482,7 @@ function settingsView() {
       ["Download a copy", "Download", "#428aff", "", "", "ExportInfo"],
       ["Privacy & terms", "FileText", "#a284ff", "", "", "Legal"],
       ["Check for updates", "Repeat", "#20bf93", "", "", "CheckUpdate"],
+      ["Delete account", "Trash2", "#ff748a", "", "", "DeleteAccount"],
     ]);
 }
 function profileView() {
@@ -1366,6 +1367,18 @@ async function action(a, i) {
       return accountAction("open");
     case "Cloud":
       return accountAction(i);
+    case "DeleteAccount": {
+      const cloud = window.headroomCloud;
+      if (!cloud) return accountSheet();
+      await cloud.ready;
+      if (cloud.user()) return accountSheet("deleteAccount");
+      return sheet(
+        "Delete account",
+        "<p>Sign in to the Headroom account you want to delete. You’ll confirm your identity before removing your account and cloud records.</p><p>A device-only tracker has no account. Its records stay in this browser.</p>" +
+          btn("Headroom account", "Sign in", "primary") +
+          btn("Close", "Cancel", "secondary"),
+      );
+    }
     case "Room": {
       const { cash, b, due, room } = spendingRoom(now.slice(0, 7));
       return sheet(
