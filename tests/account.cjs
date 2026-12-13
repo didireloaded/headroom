@@ -29,8 +29,12 @@ const { chromium } = require("playwright"),
         }),
       );
       await p.goto(process.env.TEST_URL || "http://127.0.0.1:8191");
-      await p.waitForSelector("[data-a=Setup]");
+      await p.waitForSelector("[data-a=NewAccount]");
       assert(await p.evaluate(() => headroomCloud.user() === null));
+      assert.equal(await p.locator("[data-a=Setup]").count(), 0);
+      await p.evaluate(() => go("Home"));
+      assert.equal(await p.locator(".balance").count(), 0);
+      assert.equal(await p.locator("nav").isVisible(), false);
       return p;
     }
     let p = await open();
@@ -49,6 +53,11 @@ const { chromium } = require("playwright"),
     await click("Cloud:register");
     await credentials();
     await p.waitForSelector('[data-page="Setup"]');
+    await p.evaluate(() => go("Home"));
+    assert.equal(await p.locator(".balance").count(), 0);
+    await p.reload();
+    await p.waitForSelector('[data-page="Setup"]');
+    assert.equal(await p.locator("nav").isVisible(), false);
     await p.selectOption("[name=focus]", "saving");
     await p.fill("main [name=n]", "Test profile");
     await p.fill("main [name=v]", "1240");
@@ -205,12 +214,16 @@ const { chromium } = require("playwright"),
     await oauth.getByText("Add new account", { exact: false }).click();
     await oauth.getByText("Auto-generate user information").click();
     await oauth.locator("button[type=submit]").last().click();
-    await p.waitForSelector('[data-page="Setup"]');
+    await p.waitForFunction(() => ["Setup", "Account access"].includes(main.dataset.page)).catch(async error => {
+      console.error("Google entry state", (await p.innerText("body")).slice(0, 600));
+      throw error;
+    });
     assert(!(await p.innerText("body")).includes("Test profile"));
     console.log("Google popup and account isolation passed");
     await p.evaluate(() => {
       const x = blank();
       x.name = "Existing tracker";
+      x.focus = "spending";
       x.accounts[0][1] = 18500;
       localStorage.personal = JSON.stringify(x);
       localStorage.space = "personal";

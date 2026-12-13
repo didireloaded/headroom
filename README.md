@@ -45,7 +45,7 @@ Account deletion requires reauthentication and typing DELETE. It removes cloud b
 
 Use Node 22 or later and npm ci. Run npm run build after changing src/cloud.js or the Firebase config. Commit the generated dist/cloud.js for static hosting. Other application scripts in dist are editable source.
 
-For integration tests use Chrome, the Firebase CLI and Java 21. Serve dist on port 8191 and run the following from the repository root.
+For integration tests use Chrome, the Firebase CLI and Java 21. Run `node tests/server.cjs` in a separate terminal, then set `TEST_URL=http://127.0.0.1:8194` for browser tests. This server serves the emulator Firebase bundle to the PWA and service worker. Run the following from the repository root.
 
 ```sh
 npm test
@@ -75,7 +75,7 @@ When cloud assistance is enabled, only verified users with an unlocked synced tr
 
 To enable production, configure Firebase billing, register reCAPTCHA Enterprise for the authorized web origin in Firebase App Check, and configure a rotated GOOGLE_GENAI_API_KEY in Secret Manager as above. Deploy only functions:headroomAI. Set cloudAssistant to true only after deployment. Set appCheckSiteKey in src/assistant.json to the public reCAPTCHA Enterprise site key, rebuild with npm run build and publish the updated dist. Never put the Gemini API key in this file. Validate App Check, service quotas and a real user request before rollout.
 
-Run node tests/assistant.cjs against the local static server on port 8191 for offline batch review and simulated cloud UI checks. In functions run npm test for callable authorization and Genkit provider tests. The tests use simulated model responses and do not prove a live Gemini request.
+Run node tests/assistant.cjs against the emulator PWA server with `TEST_URL=http://127.0.0.1:8194` for offline batch review and simulated cloud UI checks. In functions run npm test for callable authorization and Genkit provider tests. The tests use simulated model responses and do not prove a live Gemini request.
 
 ## Phone notifications for bills
 

@@ -1,5 +1,6 @@
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
+const { preparePage, register } = require("./session.cjs");
 (async () => {
   const browser = await chromium.launch({ channel: "chrome" });
   try {
@@ -17,11 +18,12 @@ const assert = require("node:assert/strict");
         assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         if (process.env.CAPTURE) await p.screenshot({path: "/tmp/hr-" + name + width + ".png", fullPage: true, animations: "disabled"});
       };
+      await preparePage(p);
       await p.goto(process.env.TEST_URL || "http://127.0.0.1:8191");
       await p.waitForSelector(".intro");
       await p.evaluate(() => navigator.serviceWorker.ready.then(() => true));
       await shot("welcome");
-      await click("Setup");
+      await register(p);
       await shot("setup");
       await click("Next");
       assert(await p.locator("[name=n]").isVisible());
@@ -53,6 +55,11 @@ const assert = require("node:assert/strict");
       await p.waitForSelector(".balance");
       assert.match(await p.innerText(".balance"), /•••/);
       assert.equal(await p.locator("html.dark").count(), 0);
+      await p.evaluate(() => headroomCloud.logout());
+      await p.waitForSelector(".intro");
+      assert.equal(await p.locator(".balance").count(), 0);
+      assert.equal(await p.locator("nav").isVisible(), false);
+      assert.equal(await p.locator("[data-a=Setup]").count(), 0);
       assert.deepEqual(errors, []);
       await ctx.close();
       console.log("Mobile settings and offline reload passed", width);

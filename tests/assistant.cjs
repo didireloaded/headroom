@@ -1,5 +1,6 @@
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
+const { preparePage, register } = require("./session.cjs");
 (async () => {
   const browser = await chromium.launch({ channel: "chrome" });
   try {
@@ -14,13 +15,14 @@ const assert = require("node:assert/strict");
       p.setDefaultTimeout(6500);
       const errors = [];
       p.on("pageerror", (e) => errors.push(e.message));
-      await p.goto("http://127.0.0.1:8191");
+      await preparePage(p);
+      await p.goto(process.env.TEST_URL || "http://127.0.0.1:8191");
       const click = (a) =>
         p
           .locator('[data-a="' + a + '"]')
           .first()
           .click();
-      await click("Setup");
+      await register(p);
       await p.fill("[name=n]", "Voice test");
       await p.fill("[name=v]", "1000");
       await click("Next");
@@ -60,7 +62,8 @@ const assert = require("node:assert/strict");
       // Only a local UI fixture. No network access to Gemini or Firebase Functions.
       await p.evaluate(() => {
         window.canAssist = () => true;
-        headroomCloud.user = () => ({ uid: "fixture" });
+        const uid = headroomCloud.user().uid;
+        headroomCloud.user = () => ({ uid });
         window.calls = [];
         headroomCloud.assist = async (flow, input) => {
           calls.push({ flow, input });

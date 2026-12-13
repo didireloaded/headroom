@@ -87,13 +87,45 @@ function recovery() {
     '<section role="alert"><h1>Couldn’t open your records</h1><p>Check your browser storage and close other Headroom tabs. Your saved records have not been reset.</p><button class="primary">Try again</button></section>';
   main.querySelector("button").onclick = () => location.reload();
 }
+function accountMatches() {
+  return !d?.accountUid || d.accountUid === headroomCloud.user()?.uid || sync.active;
+}
+function onboardingComplete() {
+  return mode === "personal" && accountMatches() &&
+    (d.onboardingComplete === true || ["spending", "bills", "saving"].includes(d.focus));
+}
+function canUseApp() {
+  return !!headroomCloud.user() && onboardingComplete();
+}
+function enforceAccess() {
+  if (!headroomCloud.user()) page = "Welcome";
+  else if (!accountMatches()) page = "Account access";
+  else if (!onboardingComplete()) page = "Setup";
+}
+async function enterAccount(showAccount = false) {
+  if (!headroomCloud.user()) return;
+  if (!sync.active && hasPersonal && localStorage.space !== "locked") await load();
+  if (canUseApp()) {
+    dialog.close();
+    return go("Home");
+  }
+  const remote = headroomCloud.user().emailVerified
+    ? await headroomCloud.fetchState(headroomCloud.user().uid)
+    : null;
+  const localVault = await records.read("vault:" + headroomCloud.user().uid);
+  if (remote || localVault || showAccount) return accountSheet();
+  if (localStorage.space === "locked") localStorage.removeItem("space");
+  dialog.close();
+  return go("Setup");
+}
 async function start() {
   try {
     await records.open();
+    await headroomCloud.ready;
     hasPersonal =
       !!(await records.read("personal")) || localStorage.personal !== undefined;
     const locked = localStorage.space === "locked";
-    if (hasPersonal && !locked) {
+    if (headroomCloud.user() && hasPersonal && !locked) {
       await load();
       page = "Home";
     } else {
@@ -104,7 +136,8 @@ async function start() {
     }
     history.replaceState({ n: page, mode }, "", location.pathname);
     render();
-    if (locked) await accountAction("open");
+    if (headroomCloud.user() && !hasPersonal) await enterAccount();
+    else if (locked) await accountAction("open");
   } catch {
     recovery();
   }
@@ -845,11 +878,11 @@ function welcome() {
   return `<section class=intro><div class=brand>${icon("Check")} headroom</div>
 <div class=introCopy><h1>More room<br>to live.</h1><p>See what’s left to spend after your bills are covered.</p></div>
 <div class=deck aria-hidden=true><div class=slip>${icon("Check")}<i></i><i></i><i></i></div><div class=pass><span>${icon("Sparkle")} headroom</span><svg class=weave viewBox="0 0 280 170">${Array.from({ length: 16 }, (_, i) => `<path d="M -20 ${70 + i * 7} Q 60 ${185 + i * 5} 160 ${80 + i * 6} T 310 ${60 + i * 7}"/>`).join("")}</svg></div></div>
-<div class=introActions>${hasPersonal ? btn("Start", "Continue", "primary") : btn("NewAccount", "Create account", "primary")}${btn("Headroom account", "Sign in", "secondary") }${!hasPersonal ? btn("Setup", "Try without an account", "link") : ""}<a class="legal" href="/privacy.html">Privacy &amp; terms</a></div></section>`;
+<div class=introActions>${btn("NewAccount", "Create account", "primary")}${btn("Headroom account", "Sign in", "secondary") }<a class="legal" href="/privacy.html">Privacy &amp; terms</a></div></section>`;
 }
 function setup() {
   return (
-    head("Make Headroom yours") +
+    head("Make Headroom yours", circle("Headroom account", "UserRound", "My account")) +
     `<div class=setupPanel data-step="1"><form data-form=welcome>
 <div class=setupProgress aria-label="Setup progress">
   <span aria-current="step">01 <b>Your priorities</b></span>
@@ -863,7 +896,7 @@ function setup() {
 <option value=bills>Stay on top of bills</option>
 <option value=saving>Build my savings</option>
 </select></label>
-${field("Your name", "n", "", "text", "maxlength=60 autocomplete=given-name") + cash("Starting balance (N$)", 0)}
+${field("Your name", "n", mode === "personal" ? d.name : "", "text", "maxlength=60 autocomplete=given-name") + cash("Starting balance (N$)", mode === "personal" ? d.accounts[0][1] / 100 : 0)}
 ${btn("Next", 'Continue ' + icon("ArrowUpRight"), "primary")}
 <small class=setupNote>Your records save on this phone when you finish setup.</small>
 </section>
@@ -936,6 +969,10 @@ function splitBudget() {
 }
 function view() {
   if (page === "Welcome") return welcome();
+  if (page === "Account access") return head("Sign in to your account") +
+    "<p>The records on this phone belong to another account. Sign in with that account to open them.</p>" +
+    btn("Cloud:logout", "Sign out", "primary") +
+    btn("Headroom account", "My account", "secondary");
   if (page === "Setup") return setup();
   if (page === "Scan") return scanner();
 
@@ -1237,6 +1274,7 @@ let record, planDraft;
 function render() {
   cancelQuestion?.();
   document.documentElement.classList.toggle("dark", localStorage.dark !== "0");
+  enforceAccess();
   let previous = main.dataset.page;
   main.dataset.page = page;
   main.innerHTML = view();
@@ -1279,7 +1317,7 @@ function render() {
     feedback = null;
   }
 
-  nav.hidden = !tabs.includes(page);
+  nav.hidden = !canUseApp() || !tabs.includes(page);
   nav.innerHTML = tabs
     .map((n, i) =>
       btn(
@@ -1365,6 +1403,7 @@ onpopstate = (e) => {
   }
 };
 function sheet(n, s) {
+  if (!dialog.isConnected) return;
   dialog.innerHTML = pair("<h2>" + n + "</h2>", circle("Close", "X")) + s;
   if (!dialog.open) dialog.showModal();
 }
@@ -1379,6 +1418,15 @@ const confirmAction = (n, msg, a) =>
   );
 async function action(a, i) {
   if (saving || !d || dialog.dataset.busy) return;
+  const accountActions = ["NewAccount", "Headroom account", "Cloud", "Close", "Back"];
+  if (!headroomCloud.user() && !accountActions.includes(a)) {
+    render();
+    return accountSheet("register");
+  }
+  if (!canUseApp() && !accountActions.concat(["Next", "Previous"]).includes(a)) {
+    render();
+    return;
+  }
   switch (a) {
     case "Personalise":
       return sheet("Your focus", form("focus", select("What matters most?", "focus", ["Understand my spending", "Stay on top of bills", "Build my savings"], Math.max(0, ["spending", "bills", "saving"].indexOf(d.focus))), "Save"));
@@ -1802,6 +1850,11 @@ document.oninput = (e) => {
 document.onsubmit = async (e) => {
   e.preventDefault();
   if (saving || !d || dialog.dataset.busy) return;
+  if (e.target.dataset.form !== "cloud" &&
+      (!headroomCloud.user() || (!canUseApp() && e.target.dataset.form !== "welcome"))) {
+    render();
+    return;
+  }
   let f = e.target,
     o = Object.fromEntries(new FormData(f)),
     n = o.n?.trim(),
@@ -1905,8 +1958,10 @@ document.onsubmit = async (e) => {
     case "welcome":
       if (!f.querySelector("section").hidden) return action("Next");
 
-      if (!hasPersonal) {
-        let profile = blank();
+      {
+        let profile = mode === "personal" ? structuredClone(d) : blank();
+        profile.onboardingComplete = true;
+        profile.accountUid = headroomCloud.user().uid;
         profile.name = n;
         profile.accounts[0][1] = v;
         profile.focus = ["spending", "bills", "saving"].includes(o.focus) ? o.focus : "spending";
@@ -1914,7 +1969,8 @@ document.onsubmit = async (e) => {
           const target = Math.round(Number(o.target) * 100);
           if (!Number.isSafeInteger(target) || target <= 0)
             return alert("Enter an amount for your savings goal, or leave its name empty.");
-          profile.goals.push([o.goal.trim(), 0, target]);
+          if (!profile.goals.some(goal => goal[0] === o.goal.trim()))
+            profile.goals.push([o.goal.trim(), 0, target]);
         }
         if (+o.budget > 0) {
           const limits = updateSplit();
@@ -1930,7 +1986,12 @@ document.onsubmit = async (e) => {
         }
         try {
           saving = true;
-          await records.write("personal", undefined, profile);
+          if (sync.active) {
+            snapshot = await sync.write(snapshot, profile);
+            d = structuredClone(snapshot.data);
+          } else {
+            await records.write("personal", mode === "personal" ? snapshot : undefined, profile);
+          }
           hasPersonal = true;
         } catch {
           return alert(
@@ -1940,7 +2001,8 @@ document.onsubmit = async (e) => {
           saving = false;
         }
       }
-      return action("Start");
+      await load();
+      return go("Home");
     case "opening":
       d.accounts[arg][0] = n;
       d.accounts[arg][1] = v;
@@ -1983,4 +2045,16 @@ function offline() {
 onoffline = ononline = offline;
 offline();
 start();
+headroomCloud.observe(user => {
+  if (!user && mode === "personal" && !sync.active) {
+    mode = "welcome";
+    snapshot = undefined;
+    d = blank();
+    clearScan();
+    feedback = null;
+    $(".saved")?.remove();
+    dialog.close();
+    render();
+  }
+});
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");

@@ -1,7 +1,8 @@
 // Run against a local static server with Playwright and Chrome installed.
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
-const url = "http://127.0.0.1:8191";
+const { preparePage, register } = require("./session.cjs");
+const url = process.env.TEST_URL || "http://127.0.0.1:8191";
 (async () => {
   const browser = await chromium.launch({ channel: "chrome" });
   try {
@@ -20,12 +21,14 @@ const url = "http://127.0.0.1:8191";
         .first()
         .click();
     const idle = () => p.waitForFunction(() => !saving && !!d);
+    await preparePage(p);
     await p.goto(url);
-    await p.waitForSelector("[data-a=Setup]");
-    await p.clock.setFixedTime(new Date("2026-12-12T12:00:00Z"));
+    await register(p);
+
     await p.evaluate(() => {
       const profile = blank();
       profile.accounts[0][1] = 2482050;
+      profile.focus = "spending";
       profile.limits["2026-12"] = [760000, 0, 0, 0, 0, 0];
       profile.bills = [
         ["Internet", 79900, "2026-12-15"],
@@ -37,6 +40,8 @@ const url = "http://127.0.0.1:8191";
     });
     await p.reload();
     await p.waitForSelector(".balance");
+    await p.clock.setFixedTime(new Date("2026-12-12T12:00:00Z"));
+    await p.evaluate(async () => { await load(); render(); });
     const questions = [
       "Can I afford an iPhone 16 for N$12,000?",
       "Can I afford N$6 000?",
@@ -104,6 +109,7 @@ const url = "http://127.0.0.1:8191";
       db.close();
       let x = blank();
       x.name = "Legacy";
+      x.focus = "spending";
       x.accounts[0][1] = 120000;
       x.accounts.push(["Cash", 0, "Cash"]);
       x.tx = [
@@ -192,7 +198,9 @@ const url = "http://127.0.0.1:8191";
     assert.equal(await p.evaluate(() => d.name), "Legacy");
     assert(await p.isVisible("dialog form"));
     const bad = await browser.newPage();
+    await preparePage(bad);
     await bad.goto(url);
+    await register(bad);
     await bad.evaluate(() => {
       localStorage.personal = "broken";
       localStorage.space = "personal";

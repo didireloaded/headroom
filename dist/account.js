@@ -249,7 +249,7 @@ async function accountAction(op, o = {}) {
         if (op === "move") {
           const guest = await records.load("personal");
           if (
-            !guest ||
+            !guest || (guest.data.accountUid && guest.data.accountUid !== owner.uid) ||
             (mode === "personal" && snapshot.revision !== guest.revision)
           )
             throw Error("stale");
@@ -318,16 +318,9 @@ async function accountAction(op, o = {}) {
       });
       return;
     }
-    if (["register", "refresh", "google"].includes(op) &&
-        !hasPersonal && !sync.active && cloud.user()) {
-      const existing = cloud.user().emailVerified
-        ? await cloud.fetchState(cloud.user().uid)
-        : null;
-      if (!existing) {
-        dialog.close();
-        go("Setup");
-        return;
-      }
+    if (["register", "google", "email"].includes(op)) {
+      await enterAccount(op === "email");
+      return;
     }
     accountSheet("", message);
   } catch (error) {
