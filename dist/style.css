@@ -2118,3 +2118,22 @@ dialog:has([data-form="voice"]) {
 @media (max-height: 630px) {
   .intro .deck { min-height: 166px; transform: scale(.59); }
 }
+
+[data-page="Setup"] header .link {
+  background: transparent;
+  border: 0;
+  padding: 8px 0 8px 8px;
+  font-size: .8rem;
+  min-height: 44px;
+  white-space: nowrap;
+}
+.accountOptions {
+  margin: 8px 0;
+}
+.accountOptions summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  color: var(--link);
+  cursor: pointer;
+}

@@ -1,5 +1,5 @@
 importScripts("/push.js");
-const cacheName = "headroom-v20",
+const cacheName = "headroom-v21",
   files = [
     "/",
     "/style.css",

@@ -382,7 +382,7 @@ async function calendarBill(i) {
   setTimeout(() => URL.revokeObjectURL(url), 300000);
 }
 function refreshBillDay() {
-  if (!d || mode !== "personal" || document.hidden || dialog.open) return;
+  if (typeof d === "undefined" || !d || mode !== "personal" || document.hidden || dialog.open) return;
   if (billDay() === now) return remindBills();
   if (month === now.slice(0, 7)) month = billDay().slice(0, 7);
   now = billDay();

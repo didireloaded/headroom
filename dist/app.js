@@ -305,6 +305,11 @@ function home() {
     goal = d.goals[0];
   return `<div class=compact><b>headroom</b><strong>${hidden ? "••••••" : fmt(total, true)}</strong>${circle("QuickExpense", "Plus", "Add expense")}</div>
  <header><div class=grow><h1>Dashboard</h1><small>${monthName(m)} ${m.slice(0, 4)}</small></div>${btn("Notifications", icon("Bell") + (billAlerts().length ? "<i></i>" : ""), "circle bell", "Bill reminders")}</header>
+ ${d.focus === "bills" && !d.bills.length
+ ? btn("Bills", "Add your first bill " + icon("ChevronRight"), "room")
+ : d.focus === "saving" && !d.goals.length
+ ? btn("Savings goals", "Set your first savings goal " + icon("ChevronRight"), "room")
+ : ""}
  <div class="hero balance">${pair(btn("Choose", (account < 0 ? "Total Balance" : esc(d.accounts[account][0])) + icon("ChevronDown")), circle("Hide", hidden ? "EyeOff" : "Eye", "Toggle balance"))}
  ${hidden ? "<div class=money>••••••</div>" : big(total)}
  <div class=flows>${[
@@ -468,8 +473,9 @@ function settingsView() {
   return head("Settings") +
     group("Your account", [
       ["Edit name", "UserRound", "#428aff", d.name, "", "Rename"],
-      ["Account & sync", "ArrowRightLeft", "#20bf93", sync.active ? "Synced" : "On device", "", "Headroom account"],
-      ...(sync.active ? [["Lock tracker", "EyeOff", "#a284ff", "", "", "Lock"]] : []),
+      ["Your focus", "Target", "#20bf93", "", "", "Personalise"],
+      ["My account", "ArrowRightLeft", "#20bf93", sync.active ? "Connected" : "Sign in", "", "Headroom account"],
+      ...(sync.active ? [["Lock Headroom", "EyeOff", "#a284ff", "", "", "Lock"]] : []),
     ]) +
     group("On this phone", [
       ["Appearance", dark ? "Moon" : "Sun", "#a284ff", dark ? "Dark" : "Light", "", "Theme"],
@@ -528,7 +534,7 @@ function profileView() {
     ) +
     `<section class=identity>
  <svg class=engraving viewBox="0 0 350 110" preserveAspectRatio="none" aria-hidden=true>${waves}</svg>
- ${btn("Rename", "<span class=monogram>" + esc(initials) + "</span><span class=grow>" + esc(d.name) + "<small>" + (sync.active ? "Synced tracker" : "On this device") + " · NAD</small></span><span class=editName>" + icon("Pencil") + "</span>", "who", "Edit profile for " + d.name)}
+ ${btn("Rename", "<span class=monogram>" + esc(initials) + "</span><span class=grow>" + esc(d.name) + "<small>" + (sync.active ? "Connected account" : "On this device") + " · NAD</small></span><span class=editName>" + icon("Pencil") + "</span>", "who", "Edit profile for " + d.name)}
  <div class=shortcuts>${shortcuts.map(([label, k]) => btn(label, icon(k) + label)).join("")}</div></section>` +
     group("Financial planning", [
       ["Bills", "Calendar", "#ff985e", due, next?.kind || ""],
@@ -836,29 +842,36 @@ function welcome() {
   return `<section class=intro><div class=brand>${icon("Check")} headroom</div>
 <div class=introCopy><h1>More room<br>to live.</h1><p>See what’s left to spend after your bills are covered.</p></div>
 <div class=deck aria-hidden=true><div class=slip>${icon("Check")}<i></i><i></i><i></i></div><div class=pass><span>${icon("Sparkle")} headroom</span><svg class=weave viewBox="0 0 280 170">${Array.from({ length: 16 }, (_, i) => `<path d="M -20 ${70 + i * 7} Q 60 ${185 + i * 5} 160 ${80 + i * 6} T 310 ${60 + i * 7}"/>`).join("")}</svg></div></div>
-<div class=introActions>${hasPersonal ? btn("Start", "Open device tracker", "primary") : btn("Setup", "Get started", "primary")}${btn("Headroom account", localStorage.space === "locked" ? "Unlock or sign in" : "Sign in", "secondary") }<a class="legal" href="/privacy.html">Privacy &amp; terms</a></div></section>`;
+<div class=introActions>${hasPersonal ? btn("Start", "Continue", "primary") : btn("NewAccount", "Create account", "primary")}${btn("Headroom account", "Sign in", "secondary") }${!hasPersonal ? btn("Setup", "Try without an account", "link") : ""}<a class="legal" href="/privacy.html">Privacy &amp; terms</a></div></section>`;
 }
 function setup() {
   return (
-    head("Set up Headroom") +
+    head("Set up Headroom", btn("Headroom account", "My account", "link")) +
     `<div class=setupPanel data-step="1"><form data-form=welcome>
 <div class=setupProgress aria-label="Setup progress">
-  <span aria-current="step">01 <b>Your tracker</b></span>
-  <span>02 <b>Monthly budget</b></span>
+  <span aria-current="step">01 <b>About you</b></span>
+  <span>02 <b>Your plan</b></span>
 </div>
 <section>
 <div class=setupIcon>${icon("Wallet")}</div>
-<h2>Start with what you have</h2><p>Give your tracker a name and enter the balance you want to start with.</p>
+<h2>Start with what you have</h2><p>Enter your name and the amount you have available today.</p>
 ${field("Your name", "n", "", "text", "maxlength=60 autocomplete=given-name") + cash("Starting balance (N$)", 0)}
 ${btn("Next", 'Continue ' + icon("ArrowUpRight"), "primary")}
-<small class=setupNote>Your tracker stays on this device until you turn on sync.</small>
+<small class=setupNote>Your records save on this phone when you finish setup.</small>
 </section>
 <section hidden>
 <div class=setupIcon>${icon("ChartPie")}</div>
-<h2>Set a monthly budget</h2><p>Choose how much to spend this month, or start tracking with a budget of N$0.</p>
+<h2>What matters to you?</h2><p>We’ll use your choices to help you get started. You can change them later.</p>
+<label>Your main focus<select name=focus>
+<option value=spending>Understand my spending</option>
+<option value=bills>Stay on top of bills</option>
+<option value=saving>Build my savings</option>
+</select></label>
+<label>A savings goal (optional)<input name=goal maxlength=70 placeholder="Emergency fund, holiday…"></label>
+<label>Goal amount (N$)<input type=number name=target min=0 max=999999999 step=.01 inputmode=decimal value=0></label>
 ${field("Monthly budget (N$)", "budget", 0, "number", "disabled")}
 <div id=split></div>
-<button class=primary>Start tracking</button>${btn("Previous", "Back to your tracker", "link")}
+<button class=primary>Start tracking</button>${btn("Previous", "Back", "link")}
 </section>
 </form></div>`
   );
@@ -1363,6 +1376,10 @@ const confirmAction = (n, msg, a) =>
 async function action(a, i) {
   if (saving || !d || dialog.dataset.busy) return;
   switch (a) {
+    case "Personalise":
+      return sheet("Your focus", form("focus", select("What matters most?", "focus", ["Understand my spending", "Stay on top of bills", "Build my savings"], Math.max(0, ["spending", "bills", "saving"].indexOf(d.focus))), "Save"));
+    case "NewAccount":
+      return accountSheet("register");
     case "Headroom account":
       return accountAction("open");
     case "Cloud":
@@ -1374,7 +1391,7 @@ async function action(a, i) {
       if (cloud.user()) return accountSheet("deleteAccount");
       return sheet(
         "Delete account",
-        "<p>Sign in to the Headroom account you want to delete. You’ll confirm your identity before removing your account and cloud records.</p><p>A device-only tracker has no account. Its records stay in this browser.</p>" +
+        "<p>Sign in to the Headroom account you want to delete. You’ll confirm your identity before removing your account and cloud records.</p><p>If you haven’t created an account, your records are saved only on this phone.</p>" +
           btn("Headroom account", "Sign in", "primary") +
           btn("Close", "Cancel", "secondary"),
       );
@@ -1540,7 +1557,7 @@ async function action(a, i) {
       steps[next ? 0 : 1].removeAttribute("aria-current");
       steps[next ? 1 : 0].setAttribute("aria-current", "step");
       first.hidden = next;
-      last.querySelector("input").disabled = !next;
+      last.querySelector("[name=budget]").disabled = !next;
       last.hidden = !next;
       if (next && !$("#split").childElementCount) splitBudget();
       const heading = (next ? last : first).querySelector("h2");
@@ -1888,6 +1905,13 @@ document.onsubmit = async (e) => {
         let profile = blank();
         profile.name = n;
         profile.accounts[0][1] = v;
+        profile.focus = ["spending", "bills", "saving"].includes(o.focus) ? o.focus : "spending";
+        if (o.goal?.trim()) {
+          const target = Math.round(Number(o.target) * 100);
+          if (!Number.isSafeInteger(target) || target <= 0)
+            return alert("Enter an amount for your savings goal, or leave its name empty.");
+          profile.goals.push([o.goal.trim(), 0, target]);
+        }
         if (+o.budget > 0) {
           const limits = updateSplit();
           if (sum(limits) > Math.round(+o.budget * 100))
@@ -1912,10 +1936,16 @@ document.onsubmit = async (e) => {
           saving = false;
         }
       }
-      return action("Start");
+      await action("Start");
+      if (headroomCloud.user()?.emailVerified && !sync.active)
+        return accountSheet("move");
+      return;
     case "opening":
       d.accounts[arg][0] = n;
       d.accounts[arg][1] = v;
+      break;
+    case "focus":
+      d.focus = ["spending", "bills", "saving"][Number(o.focus)] || "spending";
       break;
     case "rename":
       d.name = n;

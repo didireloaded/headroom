@@ -48,7 +48,7 @@ function accountSheet(view = "", message = "") {
               ),
               button("reset", "Forgot password?", "link"),
             )) +
-        '<p>Sign in to unlock encrypted sync. A device-only tracker stays separate until you move it.</p>' +
+        '<p>Sign in to access your account and keep your records backed up.</p>' +
         '<a class="legal" href="/privacy.html" target="_blank" rel="noopener">Privacy &amp; terms</a>',
     );
     return;
@@ -58,7 +58,7 @@ function accountSheet(view = "", message = "") {
   if (view === "deleteAccount") {
     const password = user.providerData.some((p) => p.providerId === "password");
     content =
-      "<p>Permanently delete your Headroom account, synced tracker, and every cloud backup. Copies on other devices and exported files may remain. Save an export first.</p>" +
+      "<p>Permanently delete your Headroom account and all records and backups saved to it. Copies on other devices and exported files may remain. Save an export first.</p>" +
       form(
         "cloud",
         "<input type=hidden name=operation value=deleteAccount>" +
@@ -77,7 +77,7 @@ function accountSheet(view = "", message = "") {
       button("home", "Cancel");
   } else if (!user.emailVerified)
     content =
-      "<p>Verify your email to unlock encrypted sync.</p>" +
+      "<p>Verify your email to finish setting up your account.</p>" +
       button("refresh", "I’ve verified my email", "primary") +
       button("verify", "Send verification email");
   else if (["unlock", "setup", "move"].includes(view)) {
@@ -86,10 +86,10 @@ function accountSheet(view = "", message = "") {
       "<p>" +
       (create
         ? (view === "move"
-            ? "Move the personal tracker and its journal into this account. This removes the unprotected copy on this device. "
-            : "Create a private tracker for this account. ") +
-          "Your records and chat will sync encrypted. Keep this passphrase safe. An email reset cannot recover it."
-        : "Enter your sync passphrase. New devices need an internet connection the first time.") +
+            ? "Save the records on this phone to your account. "
+            : "Set up your Headroom account. ") +
+          "Choose a separate security password to protect your financial records. You’ll need it on a new phone. Keep it safe, because we can’t reset it."
+        : "Enter your security password to open your records. Connect to the internet when using a new phone for the first time.") +
       "</p>" +
       form(
         "cloud",
@@ -100,15 +100,15 @@ function accountSheet(view = "", message = "") {
             ? field("Your name", "n", "", "text", "maxlength=60") +
               cash("Opening balance (N$)", 0)
             : "") +
-          '<label>Sync passphrase<input type=password name=pass minlength=12 required autocomplete=off placeholder="At least 12 characters"></label>' +
+          '<label>Security password<input type=password name=pass minlength=12 required autocomplete=off placeholder="At least 12 characters"></label>' +
           (create
-            ? "<label>Confirm passphrase<input type=password name=again required autocomplete=off></label>"
+            ? "<label>Confirm security password<input type=password name=again required autocomplete=off></label>"
             : ""),
         view === "move"
-          ? "Move and encrypt"
+          ? "Save to my account"
           : create
-            ? "Create and sync"
-            : "Unlock tracker",
+            ? "Finish setup"
+            : "Open my records",
       ) +
       button("home", "Cancel");
   } else if (view === "backup" || view === "restore") {
@@ -116,18 +116,18 @@ function accountSheet(view = "", message = "") {
     content =
       "<p>" +
       (create
-        ? "Save a new encrypted copy of this device’s personal tracker without chat history. Keep this separate passphrase safe. A password reset can’t recover it."
-        : "Use your backup passphrase to start encrypted sync from the latest backup. If you already have a synced tracker, unlock it instead.") +
+        ? "Save an extra backup of your financial records without chat history. Choose a separate backup password and keep it safe. We can’t reset it."
+        : "Enter your backup password to restore your records. If your account already has records, choose Open my records.") +
       "</p>" +
       form(
         "cloud",
         '<input type=hidden name="operation" value="' +
           view +
-          '"><label>Backup passphrase<input type=password name=pass minlength=12 required autocomplete=off placeholder="At least 12 characters"></label>' +
+          '"><label>Backup password<input type=password name=pass minlength=12 required autocomplete=off placeholder="At least 12 characters"></label>' +
           (create
-            ? "<label>Confirm passphrase<input type=password name=again required autocomplete=off></label>"
+            ? "<label>Confirm security password<input type=password name=again required autocomplete=off></label>"
             : ""),
-        create ? "Encrypt and back up" : "Restore on this device",
+        create ? "Save backup" : "Restore on this device",
       ) +
       button("home", "Cancel");
   } else if (sync.active) {
@@ -136,20 +136,21 @@ function accountSheet(view = "", message = "") {
       esc(sync.message) +
       "</p>" +
       (sync.conflict
-        ? "<p>Both devices changed. Compare them before resuming sync. Anyone with an exported file can read it.</p>" +
-          btn("Export", "Export device records", "secondary") +
+        ? "<p>Your records changed on two phones. Compare the versions and choose the one to keep. Anyone with a downloaded copy can read it.</p>" +
+          btn("Export", "Download a copy", "secondary") +
           button("resolve", "Compare copies", "primary")
-        : button("retry", "Check sync")) +
-      button("backup", "Create separate backup") +
-      button("lock", "Lock tracker");
+        : button("retry", "Check for saved changes")) +
+      button("backup", "Save an extra backup") +
+      button("lock", "Lock Headroom");
   } else {
     content =
-      button("unlock", "Unlock synced tracker", "primary") +
+      button("unlock", "Open my records", "primary") +
       (hasPersonal
-        ? button("move", "Move device tracker to this account")
+        ? button("move", "Save this phone’s records")
         : "") +
-      button("setup", "Create synced tracker") +
-      (!hasPersonal ? button("restore", "Restore earlier backup", "link") : "");
+      "<details class=accountOptions><summary>More options</summary>" +
+      button("setup", "Start fresh") +
+      (!hasPersonal ? button("restore", "Restore a backup", "link") : "") + "</details>";
   }
   sheet(
     view === "deleteAccount" ? "Delete account" : "Headroom account",
@@ -158,7 +159,7 @@ function accountSheet(view = "", message = "") {
       content +
       button("logout", "Sign out", "link") +
       button("deleteAccount", "Delete account", "link") +
-      "<p>Signing out locks synced records. Device-only trackers remain available.</p>",
+      "<p>Signing out locks the records saved to your account. Records saved only on this phone remain available.</p>",
   );
 }
 async function accountAction(op, o = {}) {
@@ -317,6 +318,15 @@ async function accountAction(op, o = {}) {
       });
       return;
     }
+    if (["refresh", "google"].includes(op) &&
+        !hasPersonal && !sync.active && cloud.user()?.emailVerified) {
+      const existing = await cloud.fetchState(cloud.user().uid);
+      if (!existing) {
+        dialog.close();
+        go("Setup");
+        return;
+      }
+    }
     accountSheet("", message);
   } catch (error) {
     const msg =
@@ -334,16 +344,16 @@ async function accountAction(op, o = {}) {
           "Google sign-in is unavailable here. Try signing in by email.",
         "auth/too-many-requests": "Too many attempts. Try again later.",
         exists:
-          "This account already has synced records. Choose Unlock synced tracker.",
+          "This account already has records. Choose Open my records.",
         emptySync:
-          "No synced tracker yet. Create one or move this device’s tracker.",
+          "This account has no saved records yet. Choose Start fresh or Save this phone’s records.",
         empty: "No backup found for this account.",
         size: "This profile is too large for cloud backup. Export your records instead.",
         stale: "Records changed. Reload before continuing.",
-        mismatch: "The passphrases don’t match.",
+        mismatch: "The security passwords don’t match.",
       }[error.code || error.message] ||
       (error.name === "OperationError"
-        ? "Check your passphrase. Nothing was changed."
+        ? "Check your security password and try again."
         : "Couldn’t complete that request. Check your connection and try again.");
     if (status && cloud.user() === owner) status.textContent = msg;
     else accountSheet("", msg);

@@ -21,7 +21,7 @@ const { chromium } = require("playwright"),
         serviceWorkers: "block",
       });
       p.setDefaultTimeout(15000);
-      p.on("pageerror", (e) => console.error(e.message));
+      p.on("pageerror", (e) => console.error(e.stack));
       await p.route("**/cloud.js", (r) =>
         r.fulfill({
           contentType: "application/javascript",
@@ -68,9 +68,15 @@ const { chromium } = require("playwright"),
       ).ok,
     );
     await click("Cloud:refresh");
-    await click("Cloud:setup");
-    await p.fill("dialog [name=n]", "Test profile");
-    await p.fill("dialog [name=v]", "1240");
+    await p.waitForSelector('[data-page="Setup"]');
+    await p.fill("main [name=n]", "Test profile");
+    await p.fill("main [name=v]", "1240");
+    await click("Next");
+    await p.selectOption("[name=focus]", "saving");
+    await p.fill("[name=goal]", "Emergency fund");
+    await p.fill("[name=target]", "5000");
+    await p.click("form[data-form=welcome] button.primary:not([type=button])");
+    await p.waitForSelector("dialog [name=pass]");
     const unlock = async (create = false) => {
       await p.fill("dialog [name=pass]", pass);
       if (create) await p.fill("dialog [name=again]", pass);
@@ -82,7 +88,9 @@ const { chromium } = require("playwright"),
     if (process.env.SHOTS) await p.waitForTimeout(700);
     if (process.env.SHOTS)
       await p.screenshot({ path: process.env.SHOTS + "/dashboard.png" });
-    console.log("Synced first account");
+    assert.equal(await p.evaluate(() => d.focus), "saving");
+    assert.deepEqual(await p.evaluate(() => d.goals[0]), ["Emergency fund", 0, 500000]);
+    console.log("Personalised onboarding and first account passed");
     const first = p;
     p = await open();
     await click("Headroom account");
@@ -90,7 +98,7 @@ const { chromium } = require("playwright"),
     await click("Cloud:unlock");
     await p.fill("[name=pass]", pass + "x");
     await submit();
-    await p.getByText(/Check your passphrase/).waitFor();
+    await p.getByText(/Check your security password/).waitFor();
     await unlock();
     assert.equal(await p.evaluate(() => balance(-1)), 124000);
     const spend = async (name) => {
@@ -156,10 +164,11 @@ const { chromium } = require("playwright"),
     p = await open();
     await click("Headroom account");
     await credentials();
+    await p.locator(".accountOptions summary").click();
     await click("Cloud:restore");
     await p.fill("[name=pass]", pass + "x");
     await submit();
-    await p.getByText(/Check your passphrase/).waitFor();
+    await p.getByText(/Check your security password/).waitFor();
     await p.fill("[name=pass]", pass);
     await submit();
     await p.waitForSelector(".balance");
@@ -194,11 +203,12 @@ const { chromium } = require("playwright"),
     await oauth.getByText("Add new account", { exact: false }).click();
     await oauth.getByText("Auto-generate user information").click();
     await oauth.locator("button[type=submit]").last().click();
-    await p.waitForSelector('[data-a="Cloud:logout"]');
+    await p.waitForSelector('[data-page="Setup"]');
+    await click("Headroom account");
     await click("Cloud:unlock");
     await p.fill("dialog [name=pass]", pass);
     await submit();
-    await p.getByText(/No synced tracker yet/).waitFor();
+    await p.getByText(/This account has no saved records yet/).waitFor();
     assert(!(await p.innerText("body")).includes("Test profile"));
     console.log("Google popup and account isolation passed");
     await p.evaluate(() => {
