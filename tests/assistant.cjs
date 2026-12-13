@@ -20,7 +20,12 @@ const assert = require("node:assert/strict");
           .locator('[data-a="' + a + '"]')
           .first()
           .click();
-      await click("Explore");
+      await click("Setup");
+      await p.fill("[name=n]", "Voice test");
+      await p.fill("[name=v]", "1000");
+      await click("Next");
+      await p.click("form .primary:not([type=button])");
+      await p.waitForSelector(".balance");
       const start = await p.evaluate(() => balance(-1));
       await p.evaluate(() => navigator.serviceWorker.ready.then(() => true));
       await context.setOffline(true);

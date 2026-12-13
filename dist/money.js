@@ -1,7 +1,7 @@
 // Questions are interpreted locally. Only ledger operations produce amounts.
 const prompts = [
   "Where does my funding come from?",
-  "Can I spend N$1,500 after bills?",
+  "How much is left after bills?",
   "Where did my money go?",
   "How much can I spend per day?",
   "Compare spending with last month",
@@ -71,7 +71,7 @@ const moneyDates = (q, day) => {
 };
 function moneyReply(question, semantic, previous) {
   const q = question.toLowerCase().replace(/[’]/g, "'").trim(),
-    day = mode === "demo" ? now : iso(new Date()),
+    day = iso(new Date()),
     m = day.slice(0, 7),
     b = budget(m);
   let ctx = {};
@@ -97,7 +97,7 @@ function moneyReply(question, semantic, previous) {
   )
     return reply(
       "I can review your records only.",
-      "I can’t arrange funding, move money or change your ledger. I can check what a purchase would leave in your budget.",
+      "I can’t arrange funding, move money or edit your records. I can check what a purchase would leave in your budget.",
     );
   const words = (s) =>
     s
@@ -401,7 +401,7 @@ function moneyReply(question, semantic, previous) {
     if (intent === "afford" && !price && !/after|left/.test(q))
       return reply(
         "How much would it cost?",
-        "Enter a price in N$, for example “N$850”.",
+        "Enter the full price in Namibian dollars.",
       );
     if (price > 99999999900 || /\b(usd|zar|eur|gbp)\b/.test(q))
       return reply("Please use an amount in Namibian dollars.");
@@ -574,7 +574,7 @@ function message([question, title, meta], index = d.history.length - 1) {
           ? btn("AIExplain:" + index, "Explain with Gemini", "link")
           : "") +
         (meta.source
-          ? "<small>" + esc(meta.day) + " · " + esc(meta.source) + "</small>"
+          ? "<small>" + esc(meta.day) + " · " + "Your records" + "</small>"
           : "") +
         (meta.page
           ? btn(
@@ -596,16 +596,16 @@ function chatView() {
         : "",
     ) +
     "<div class=chatInfo>" +
-    (mode === "demo" ? "Demo" : "Personal") +
-    " · On this device · " +
-    (mode === "demo" ? now : iso(new Date())) +
+    (sync.active ? "Synced tracker" : "On this device") +
+    " · " +
+    iso(new Date()) +
     "</div>" +
     "<section class=conversation aria-live=polite>" +
     (d.history.length
       ? d.history.slice().reverse().map(message).join("")
       : "<div class=greet><span>" +
         icon("Sparkle") +
-        "</span><h1>Let’s talk money.</h1><p>Ask about income, bills or a purchase you’re considering. Answers use your recorded figures. The first question loads a 33 MB language model.</p></div>") +
+        "</span><h1>Let’s talk money.</h1><p>Ask about income, bills or a purchase you’re considering. Answers use your recorded figures. The first question may take a moment to load.</p></div>") +
     "</section>" +
     "<div class=asks>" +
     prompts
@@ -644,7 +644,7 @@ async function ask(q) {
   } catch {}
   if (!area.isConnected || profile !== d) return;
   const item = moneyReply(q, kind, d.history[0]?.[2]?.ctx);
-  item[2].source = kind ? "On-device model" : "Local calculations";
+  item[2].source = "Your records";
   d.history.unshift(item);
   if (!(await save())) {
     render();

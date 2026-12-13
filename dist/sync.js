@@ -101,7 +101,7 @@ const sync = (() => {
     page = "Home";
     arg = "";
     selected = -1;
-    await load("personal");
+    await load();
     localStorage.space = "locked";
     history.replaceState({ n: page, mode }, "", location.pathname);
     render();
@@ -148,6 +148,14 @@ const sync = (() => {
     clearTimeout(s.timer);
     s.timer = setTimeout(() => observe(s), 30000);
   }
+  function synced(s) {
+    status("Synced");
+    refreshReminders(s).catch(() => {});
+  }
+  async function refreshReminders(s = active) {
+    if (!current(s) || conflict || s.item.base !== s.item.state.id) return;
+    await cloud.reminders?.refresh(s.data.profile.bills, s.item.base);
+  }
   function flush(s) {
     if (!current(s) || s.pushing || conflict) return;
     const { base, state } = s.item;
@@ -166,7 +174,7 @@ const sync = (() => {
           s.pushing = null;
           if (next.state.id !== state.id) flush(s);
           else if (s.recheck) observe(s);
-          else status("Synced");
+          else synced(s);
         }),
       )
       .catch((e) => {
@@ -187,14 +195,14 @@ const sync = (() => {
         return status("Cloud copy unavailable · Device copy retained");
       if (!remote || s.pushing || remote.id === s.item.base) {
         if (s.item.base !== s.item.state.id) flush(s);
-        else if (!s.pushing && remote) status("Synced");
+        else if (!s.pushing && remote) synced(s);
         return;
       }
       if (remote.id === s.item.state.id) {
         const item = { ...s.item, base: remote.id };
         await records.commit(key(s.uid), s.item, item);
         s.item = item;
-        return status("Synced");
+        return synced(s);
       }
       if (s.item.base !== s.item.state.id) throw Error("conflict");
       // Don't replace records under an open editor or an indexed transaction route.
@@ -226,7 +234,7 @@ const sync = (() => {
       snapshot = get();
       d = structuredClone(snapshot.data);
       pendingRemote = null;
-      status("Synced");
+      synced(s);
       render();
     });
   }
@@ -309,12 +317,13 @@ const sync = (() => {
       pendingRemote = null;
       snapshot = get();
       d = structuredClone(snapshot.data);
-      status("Synced");
+      synced(s);
       observe(s);
     });
   }
   return {
     connect,
+    refreshReminders,
     write,
     get,
     resume,

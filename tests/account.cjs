@@ -29,7 +29,7 @@ const { chromium } = require("playwright"),
         }),
       );
       await p.goto("http://127.0.0.1:8191");
-      await p.waitForSelector("[data-a=Explore]");
+      await p.waitForSelector("[data-a=Setup]");
       assert(await p.evaluate(() => headroomCloud.user() === null));
       return p;
     }
@@ -226,6 +226,8 @@ const { chromium } = require("playwright"),
     await click("Headroom account");
     await click("Cloud:lock");
     await p.context().setOffline(false);
+    // This suite blocks service workers to inject the emulator bundle.
+    await p.reload();
     await p.waitForSelector('[data-a="Cloud:unlock"]');
     await click("Cloud:unlock");
     await unlock();

@@ -35,15 +35,14 @@ import {
 } from "firebase/firestore";
 import config from "./firebase.json";
 
-const testing = typeof EMULATORS !== "undefined" && EMULATORS === true;
 const app = initializeApp(
-  testing
+  EMULATORS
     ? { ...config, projectId: "demo-headroom", apiKey: "demo-key" }
     : config,
 );
 const auth = getAuth(app);
 const db = getFirestore(app);
-if (testing) {
+if (EMULATORS) {
   connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
   connectFirestoreEmulator(db, "127.0.0.1", 8082);
 }
@@ -207,6 +206,12 @@ async function cipher(pass, salt, uid) {
     },
   };
 }
+async function disconnectReminders() {
+  const reminders = window.headroomCloud.reminders;
+  if (!reminders?.enabled()) return;
+  // A failed network request must never trap the owner in an unlocked account.
+  await reminders.disable().catch(() => {});
+}
 async function erase(user, password, clearLocal) {
   if (password)
     await reauthenticateWithCredential(
@@ -215,6 +220,7 @@ async function erase(user, password, clearLocal) {
     );
   else await reauthenticateWithPopup(user, new GoogleAuthProvider());
   await user.getIdToken(true);
+  await disconnectReminders();
   if (auth.currentUser?.uid !== user.uid) throw Error("auth");
   try {
     if (user.emailVerified) {
@@ -253,7 +259,10 @@ window.headroomCloud = {
   },
   reset: (email) => sendPasswordResetEmail(auth, email),
   google: () => signInWithPopup(auth, new GoogleAuthProvider()),
-  logout: () => signOut(auth),
+  logout: async () => {
+    await disconnectReminders();
+    return signOut(auth);
+  },
   backup,
   restore,
 };
@@ -263,16 +272,24 @@ import {
   ReCaptchaEnterpriseProvider,
 } from "firebase/app-check";
 import { getFunctions, httpsCallable } from "firebase/functions";
-import { appCheckSiteKey } from "./assistant.json";
-if (appCheckSiteKey && !testing) {
+import { appCheckSiteKey, vapidKey } from "./assistant.json";
+import { createReminders } from "./reminders.js";
+if (appCheckSiteKey && !EMULATORS) {
+  let check;
+  function ensureAppCheck() {
+    check ??= initializeAppCheck(app, {
+      provider: new ReCaptchaEnterpriseProvider(appCheckSiteKey),
+      isTokenAutoRefreshEnabled: true,
+    });
+    return check;
+  }
+  if (vapidKey)
+    window.headroomCloud.reminders = createReminders(app, auth, ensureAppCheck);
   let invoke;
   window.headroomCloud.assist = async (flow, input) => {
     if (!auth.currentUser?.emailVerified) throw Error("auth");
     if (!invoke) {
-      initializeAppCheck(app, {
-        provider: new ReCaptchaEnterpriseProvider(appCheckSiteKey),
-        isTokenAutoRefreshEnabled: true,
-      });
+      ensureAppCheck();
       invoke = httpsCallable(getFunctions(app, "europe-west3"), "headroomAI", {
         timeout: 37000,
       });

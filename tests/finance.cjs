@@ -21,7 +21,22 @@ const url = "http://127.0.0.1:8191";
         .click();
     const idle = () => p.waitForFunction(() => !saving && !!d);
     await p.goto(url);
-    await click("Explore");
+    await p.waitForSelector("[data-a=Setup]");
+    await p.clock.setFixedTime(new Date("2026-12-12T12:00:00Z"));
+    await p.evaluate(() => {
+      const profile = blank();
+      profile.accounts[0][1] = 2482050;
+      profile.limits["2026-12"] = [760000, 0, 0, 0, 0, 0];
+      profile.bills = [
+        ["Internet", 79900, "2026-12-15"],
+        ["Electricity", 65000, "2026-12-18"],
+        ["Insurance", 45000, "2026-12-23"],
+      ];
+      localStorage.personal = JSON.stringify(profile);
+      localStorage.space = "personal";
+    });
+    await p.reload();
+    await p.waitForSelector(".balance");
     const questions = [
       "Can I afford an iPhone 16 for N$12,000?",
       "Can I afford N$6 000?",
@@ -75,7 +90,18 @@ const url = "http://127.0.0.1:8191";
     await click("UndoPayment:0");
     await idle();
     assert.equal(await p.evaluate(() => balance(-1)), before - 79900);
-    await p.evaluate(() => {
+    await p.evaluate(async () => {
+      const db = await new Promise((resolve) => {
+        const r = indexedDB.open("headroom");
+        r.onsuccess = () => resolve(r.result);
+      });
+      await new Promise((resolve) => {
+        const tx = db.transaction(["profiles", "journal"], "readwrite");
+        tx.objectStore("profiles").clear();
+        tx.objectStore("journal").clear();
+        tx.oncomplete = resolve;
+      });
+      db.close();
       let x = blank();
       x.name = "Legacy";
       x.accounts[0][1] = 120000;

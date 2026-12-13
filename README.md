@@ -2,7 +2,7 @@
 
 A mobile personal finance PWA for tracking income, expenses, bills and savings in Namibian dollars (NAD).
 
-[Open Headroom](https://saldo-nad.didireloaded.chatgpt.site) and choose **Explore the demo** to try it with sample records.
+[Open Headroom](https://saldo-nad.didireloaded.chatgpt.site) to set up a tracker or sign in.
 
 ## Run locally
 
@@ -23,7 +23,7 @@ Open http://127.0.0.1:8080 in a browser. For installation on a phone, deploy the
 
 ## Device-only and synced trackers
 
-Use **Profile → Headroom account** or **Sign in** from the welcome screen. Verify your email or sign in with Google. Choose **Move device tracker to this account** to encrypt the existing personal tracker and journal. Close older tabs first. The app removes the original local profile and journal in the same IndexedDB transaction that stores the encrypted copy. It then clears the old localStorage copy. An unlinked device-only tracker is unencrypted and remains accessible after signing out. Demo data stays separate.
+Use **Profile → Headroom account** or **Sign in** from the welcome screen. Verify your email or sign in with Google. Choose **Move device tracker to this account** to encrypt the existing personal tracker and journal. Close older tabs first. The app removes the original local profile and journal in the same IndexedDB transaction that stores the encrypted copy. It then clears the old localStorage copy. An unlinked device-only tracker is unencrypted and remains accessible after signing out. Former demo records are no longer shown in the app.
 
 Choose **Create synced tracker** to start fresh. On a second device choose **Unlock synced tracker** and supply the same passphrase. Each Firebase UID has a separate local encrypted copy. Opening the app again or signing out locks a synced tracker. Keep your passphrase in a password manager. Resetting the Firebase password cannot decrypt your records.
 
@@ -55,7 +55,7 @@ firebase emulators:exec --project demo-headroom --only auth,firestore 'node test
 The account test intercepts the cloud bundle in an isolated browser and uses only the Firebase emulators. Firestore access policy lives in firestore.rules. Review and test it before deploying updates.
 
 
-Run the checks locally against demo-headroom without production credentials. GitHub Actions is not configured. Deployment is separate. Use the authenticated Firebase CLI for reviewed changes with `firebase deploy --only firestore:rules,firestore:indexes --project headroom-ff8b4`. The public frontend is served by Sites. The app currently has no server scheduler, background push service or hosted AI provider.
+Run the checks locally against demo-headroom without production credentials. GitHub Actions is not configured. Deployment is separate. Use the authenticated Firebase CLI for reviewed changes with `firebase deploy --only firestore:rules,firestore:indexes --project headroom-ff8b4`. The public frontend is served by Sites. Production billing and credentials are required to activate the scheduler, push notifications and hosted AI.
 
 ## Genkit greeting
 
@@ -76,3 +76,9 @@ When cloud assistance is enabled, only verified users with an unlocked synced tr
 To enable production, configure Firebase billing, register reCAPTCHA Enterprise for the authorized web origin in Firebase App Check, and configure a rotated GOOGLE_GENAI_API_KEY in Secret Manager as above. Deploy only functions:headroomAI. Set appCheckSiteKey in src/assistant.json to the public reCAPTCHA Enterprise site key, rebuild with npm run build and publish the updated dist. Never put the Gemini API key in this file. Validate App Check, service quotas and a real user request before rollout.
 
 Run node tests/assistant.cjs against the local static server on port 8191 for offline batch review and simulated cloud UI checks. In functions run npm test for callable authorization and Genkit provider tests. The tests use simulated model responses and do not prove a live Gemini request.
+
+## Phone notifications for bills
+
+The optional notification service schedules generic alerts for 9 a.m. Windhoek time, seven and two days before a bill is due. After a user opts in, Headroom sends unpaid due dates for the confirmed tracker revision. Bill names and amounts stay in the encrypted tracker. An offline edit takes effect on the server after the tracker syncs.
+
+Production setup requires Firebase Blaze, App Check and a Firebase Web Push certificate. Set the public VAPID key in `src/assistant.json`, deploy `configureReminders`, `sendBillReminders` and `clearBillReminders`, then rebuild and publish the PWA. Verify delivery on a supported physical phone before enabling it for users. With the public keys unset, the app offers in-app alerts and calendar export.

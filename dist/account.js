@@ -57,7 +57,7 @@ function accountSheet(view = "", message = "") {
   if (view === "deleteAccount") {
     const password = user.providerData.some((p) => p.providerId === "password");
     content =
-      "<p>Permanently delete this Firebase account, synced tracker, and every cloud backup. Copies on other devices and exported files may remain. Save an export first.</p>" +
+      "<p>Permanently delete your Headroom account, synced tracker, and every cloud backup. Copies on other devices and exported files may remain. Save an export first.</p>" +
       form(
         "cloud",
         "<input type=hidden name=operation value=deleteAccount>" +
@@ -135,8 +135,8 @@ function accountSheet(view = "", message = "") {
       esc(sync.message) +
       "</p>" +
       (sync.conflict
-        ? "<p>Both devices changed. Compare them before resuming sync. JSON exports are unencrypted.</p>" +
-          btn("Export", "Export local JSON", "secondary") +
+        ? "<p>Both devices changed. Compare them before resuming sync. Anyone with an exported file can read it.</p>" +
+          btn("Export", "Export device records", "secondary") +
           button("resolve", "Compare copies", "primary")
         : button("retry", "Check sync")) +
       button("backup", "Create separate backup") +
@@ -327,7 +327,7 @@ async function accountAction(op, o = {}) {
         "auth/popup-blocked": "Allow pop-ups for Google sign-in.",
         "auth/popup-closed-by-user": "Google sign-in cancelled.",
         "auth/unauthorized-domain":
-          "Google sign-in isn’t enabled for this domain.",
+          "Google sign-in is unavailable here. Try signing in by email.",
         "auth/too-many-requests": "Too many attempts. Try again later.",
         exists:
           "This account already has synced records. Choose Unlock synced tracker.",

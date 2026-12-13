@@ -29,6 +29,9 @@ try {
     env.authenticatedContext(id, { email_verified: verified }).firestore();
   const owner = user("owner"),
     foreign = user("other");
+  const reminders = doc(owner, "billReminders", "owner");
+  await assertFails(getDoc(reminders));
+  await assertFails(setDoc(reminders, { devices: [] }));
   const path = "users/owner/backups";
   const ref = (db) => doc(db, path, "test");
   const bytes = (n) => Bytes.fromUint8Array(new Uint8Array(n));

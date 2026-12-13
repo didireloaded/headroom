@@ -1,5 +1,5 @@
 // Existing bill tuples keep the first three fields. Paid date and calendar UID are optional.
-const billDay = () => (mode === "demo" ? now : iso(new Date()));
+const billDay = () => iso(new Date());
 const billDate = (day) =>
   new Date(day + "T12:00").toLocaleDateString("en-GB", {
     day: "numeric",
@@ -171,7 +171,7 @@ function editBill(i) {
         "n",
         b?.[0] || "",
         "text",
-        'maxlength=60 placeholder="e.g. Rent"',
+        'maxlength=60 placeholder="Name your bill"',
       ) +
         cash("Amount (N$)", b ? b[1] / 100 : "") +
         field(
@@ -247,14 +247,51 @@ async function saveBill(f, n, v, date) {
   )
     billDetails(i);
 }
+async function setBillNotifications(enable) {
+  const reminders = headroomCloud.reminders;
+  if (!reminders || !sync.active || dialog.dataset.busy) return;
+  dialog.dataset.busy = "true";
+  const notice = dialog.querySelector("[data-reminder-status]");
+  notice.textContent = enable
+    ? "Turning on reminders…"
+    : "Turning off reminders…";
+  try {
+    if (enable) {
+      await reminders.enable();
+      await sync.refreshReminders();
+    } else {
+      await reminders.disable();
+    }
+    if (notice.isConnected && dialog.open) alertSheet();
+  } catch {
+    notice.textContent =
+      "Couldn’t update reminders. Check notification permission and try again.";
+  } finally {
+    delete dialog.dataset.busy;
+  }
+}
 function alertSheet() {
   const alerts = billAlerts();
+  const reminders = sync.active && headroomCloud.reminders;
+  const enabled = reminders && reminders.enabled();
+  const notificationControls = !reminders
+    ? ""
+    : "<p>To schedule notifications, Headroom shares unpaid bill due dates with its server. Notifications show no names or amounts.</p>" +
+      btn(
+        enabled ? "DisableBillNotifications" : "EnableBillNotifications",
+        enabled
+          ? "Turn off phone notifications"
+          : "Turn on phone notifications",
+        "secondary",
+      ) +
+      '<p data-reminder-status role="status"></p>';
   sheet(
     "Bill reminders",
     (alerts.length
       ? alerts.map(billRow).join("")
       : "<p>No overdue bills or payments due in the next 7 days.</p>") +
       "<p>Headroom checks when you open it and while it’s running. Unpaid bills become overdue the day after the due date.</p><p>For alerts while closed, open a bill and add its reminders to your phone calendar.</p>" +
+      notificationControls +
       btn("Bills", "View bills", "primary"),
   );
 }
@@ -309,7 +346,7 @@ async function calendarBill(i) {
   setTimeout(() => URL.revokeObjectURL(url), 300000);
 }
 function refreshBillDay() {
-  if (!d || mode === "demo" || document.hidden || dialog.open) return;
+  if (!d || mode !== "personal" || document.hidden || dialog.open) return;
   if (billDay() === now) return remindBills();
   if (month === now.slice(0, 7)) month = billDay().slice(0, 7);
   now = billDay();

@@ -13,7 +13,7 @@ function voiceEntry(value = "") {
           "n",
           value,
           "text",
-          'maxlength=500 placeholder="Taxi 50, groceries 240"',
+          'maxlength=500 placeholder="Description and amount"',
         ) + "<p role=status id=voiceNote></p>",
         "Review expenses",
       ) +
@@ -251,7 +251,7 @@ function explainAnswer(index) {
   );
 }
 function receiptAssist(f, raw) {
-  if (!canAssist() || sampleScan) return;
+  if (!canAssist()) return;
   const lines = raw
     .map((l) => l.trim())
     .filter(

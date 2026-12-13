@@ -1,9 +1,11 @@
-const cacheName = "headroom-v13",
+importScripts("/push.js");
+const cacheName = "headroom-v14",
   files = [
     "/",
     "/style.css",
     "/app.js",
     "/assistant.js",
+    "/push.js",
     "/records.js",
     "/cloud.js",
     "/account.js",
@@ -17,7 +19,18 @@ const cacheName = "headroom-v13",
   ];
 self.oninstall = (e) =>
   e.waitUntil(caches.open(cacheName).then((c) => c.addAll(files)));
-self.onactivate = (e) => e.waitUntil(self.clients.claim());
+self.onactivate = (event) =>
+  event.waitUntil(
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(
+        keys
+          .filter((key) => /^headroom-v\d+$/.test(key) && key !== cacheName)
+          .map((key) => caches.delete(key)),
+      );
+      await self.clients.claim();
+    })(),
+  );
 self.onfetch = (e) => {
   let u = new URL(e.request.url);
   if (

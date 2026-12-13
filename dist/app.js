@@ -35,54 +35,7 @@ const blank = () => ({
   history: [],
   name: "My profile",
 });
-function sample() {
-  let d = blank();
-  d.name = "Didi Reloaded";
-  d.accounts = [
-    ["Main account", 1862050, "Bank account"],
-    ["Cash wallet", 60000, "Cash"],
-    ["Savings", 500000, "Savings"],
-  ];
-  d.limits["2026-12"] = [3800, 4500, 3000, 2200, 1600, 4900].map(
-    (x) => x * 100,
-  );
-  d.tx = [
-    [12, "Woolworths", 630, 2],
-    [11, "Coffee shop", 230, 1],
-    [10, "Fuel", 510, 4],
-    [9, "Dinner", 880, 1],
-    [8, "Cinema", 300, 5],
-    [7, "SPAR", 680, 2],
-    [6, "Lunch", 420, 1],
-    [5, "Clothing", 1280, 3],
-    [4, "Market", 1170, 2],
-    [4, "Taxi", 450, 4],
-    [3, "Concert", 460, 5],
-    [2, "Restaurants", 1590, 1],
-    [1, "Rent", 3800, 0],
-    [1, "Salary", -13000, -1],
-    [0, "November expenses", 13478, 0],
-    [0, "November income", -13478, -1],
-  ].map(([day, n, v, c]) => ({
-    n,
-    v: -v * 100,
-    c,
-    a: 0,
-    date: day ? "2026-12-" + pad(day) : "2026-11-30",
-  }));
-  d.goals = [
-    ["Emergency fund", 750000, 1500000],
-    ["Camera equipment", 420000, 1800000],
-  ];
-  d.bills = [
-    ["Internet", 79900, "2026-12-15"],
-    ["Electricity", 65000, "2026-12-18"],
-    ["Insurance", 45000, "2026-12-23"],
-  ];
-  d.projects = [["Production", 4300000, 1500000]];
-  return d;
-}
-let mode = "demo",
+let mode = "welcome",
   d,
   now,
   month,
@@ -95,21 +48,18 @@ let mode = "demo",
   snapshot,
   hasPersonal = false,
   saving = false;
-async function load(space) {
-  const current =
-    space === "personal" && sync.active
-      ? sync.get()
-      : await records.load(space);
-  if (space === "personal" && !current) throw new Error("Missing profile");
+async function load() {
+  const current = sync.active ? sync.get() : await records.load("personal");
+  if (!current) throw new Error("Missing profile");
   snapshot = current;
-  mode = space;
-  d = current ? structuredClone(current.data) : records.prepare(sample());
-  now = mode === "demo" ? "2026-12-12" : iso(new Date());
+  mode = "personal";
+  d = structuredClone(current.data);
+  now = iso(new Date());
   month = now.slice(0, 7);
   account = -1;
 }
 async function save() {
-  if (saving) return false;
+  if (saving || mode !== "personal" || !snapshot) return false;
   saving = true;
   try {
     snapshot =
@@ -118,7 +68,7 @@ async function save() {
         : await records.write(mode, snapshot, d);
     return true;
   } catch (error) {
-    d = snapshot ? structuredClone(snapshot.data) : records.prepare(sample());
+    if (snapshot) d = structuredClone(snapshot.data);
     if (error?.message === "stale") {
       alert(
         "Another tab changed your records. Your change was not saved. Reload to review the latest records and try again.",
@@ -143,16 +93,15 @@ async function start() {
     hasPersonal =
       !!(await records.read("personal")) || localStorage.personal !== undefined;
     const locked = localStorage.space === "locked";
-    page =
-      !locked && (localStorage.space || hasPersonal || localStorage.demo)
-        ? "Home"
-        : "Welcome";
-    await load(
-      (localStorage.space === "personal" && hasPersonal) ||
-        (!localStorage.space && hasPersonal)
-        ? "personal"
-        : "demo",
-    );
+    if (hasPersonal && !locked) {
+      await load();
+      page = "Home";
+    } else {
+      d = blank();
+      now = iso(new Date());
+      month = now.slice(0, 7);
+      page = "Welcome";
+    }
     history.replaceState({ n: page, mode }, "", location.pathname);
     render();
     if (locked) await accountAction("open");
@@ -355,7 +304,7 @@ function home() {
     b = budget(m),
     goal = d.goals[0];
   return `<div class=compact><b>headroom</b><strong>${hidden ? "••••••" : fmt(total, true)}</strong>${circle("QuickExpense", "Plus", "Add expense")}</div>
- <header><div class=grow><h1>Dashboard</h1><small>${monthName(m)} ${m.slice(0, 4)}${mode === "demo" ? " · Demo" : ""}</small></div>${mode === "demo" ? btn("Switch", "Set up", "link") : ""}${btn("Notifications", icon("Bell") + (billAlerts().length ? "<i></i>" : ""), "circle bell", "Bill reminders")}</header>
+ <header><div class=grow><h1>Dashboard</h1><small>${monthName(m)} ${m.slice(0, 4)}</small></div>${btn("Notifications", icon("Bell") + (billAlerts().length ? "<i></i>" : ""), "circle bell", "Bill reminders")}</header>
  <div class="hero balance">${pair(btn("Choose", (account < 0 ? "Total Balance" : esc(d.accounts[account][0])) + icon("ChevronDown")), circle("Hide", hidden ? "EyeOff" : "Eye", "Toggle balance"))}
  ${hidden ? "<div class=money>••••••</div>" : big(total)}
  <div class=flows>${[
@@ -388,7 +337,7 @@ function home() {
      .slice(0, 6),
  )}
  ${row("Accounts", "Wallet", "Accounts", d.accounts.length + " tracked")}
- ${btn("Budget", pair(monthName(m) + " budget", fmt(b.left) + " left") + track(b.used, b.total), "box")}
+ ${btn("Budget", pair(monthName(m) + " budget", b.total ? fmt(b.left) + " left" : "Set a budget") + (b.total ? track(b.used, b.total) : ""), "box")}
  ${goal ? btn("Savings goals", pair(esc(goal[0]), pct(goal[1], goal[2]) + "%") + track(goal[1], goal[2], "var(--green)"), "box goal") : ""}
  `;
 }
@@ -444,8 +393,8 @@ function plan() {
         "chip",
       ) + theme(),
     ) +
-    `<div class=kicker>Left to spend</div>
-${pair(big(b.left), "<div class=right><h3>" + fmt(b.used) + "</h3><small>of " + fmt(b.total) + " spent</small></div>")}
+    `<div class=kicker>${b.total ? "Left to spend" : "Spent this month"}</div>
+${b.total ? pair(big(b.left), "<div class=right><h3>" + fmt(b.used) + "</h3><small>of " + fmt(b.total) + " spent</small></div>") : pair(big(b.used), btn("Allocate", "Set a budget", "link"))}
 <div class=segments>${b.values.map((v, i) => (v ? `<i style="background:${colors[i]};flex:${v}"></i>` : "")).join("")}<i style="flex:${Math.max(b.left, 0)}"></i></div>
 ${pair("<h2>Where it went</h2>", btn("Allocate", "Edit", "link"))}
 ${names
@@ -454,7 +403,7 @@ ${names
       l = b.limits[i];
     return btn(
       "Category:" + i,
-      `${tile(symbols[i])}<div class=grow>${n}<small>${pct(v, b.used)}% of spend · ${l ? pct(v, l) + "% of limit" : "No limit"} ${v > l ? " · Over" : v && v === l ? " · Maxed" : l && v >= l * 0.85 ? " · Near limit" : ""}</small></div><div class=right><b>${fmt(v)}</b><small>of ${fmt(l)}</small></div>`,
+      `${tile(symbols[i])}<div class=grow>${n}<small>${pct(v, b.used)}% of spend · ${l ? pct(v, l) + "% of limit" : "No limit"} ${l && v > l ? " · Over" : v && v === l ? " · Maxed" : l && v >= l * 0.85 ? " · Near limit" : ""}</small></div><div class=right><b>${fmt(v)}</b><small>of ${fmt(l)}</small></div>`,
       "cat",
     ).replace('class="cat"', 'class="cat" style="--c:' + colors[i] + '"');
   })
@@ -556,7 +505,7 @@ function profileView() {
     ) +
     `<section class=identity>
  <svg class=engraving viewBox="0 0 350 110" preserveAspectRatio="none" aria-hidden=true>${waves}</svg>
- ${btn("Rename", "<span class=monogram>" + esc(initials) + "</span><span class=grow>" + esc(d.name) + "<small>" + (mode === "demo" ? "Demo" : "Personal") + " space · NAD</small></span><span class=editName>" + icon("Pencil") + "</span>", "who", "Edit profile for " + d.name)}
+ ${btn("Rename", "<span class=monogram>" + esc(initials) + "</span><span class=grow>" + esc(d.name) + "<small>" + (sync.active ? "Synced tracker" : "On this device") + " · NAD</small></span><span class=editName>" + icon("Pencil") + "</span>", "who", "Edit profile for " + d.name)}
  <div class=shortcuts>${shortcuts.map(([label, k]) => btn(label, icon(k) + label)).join("")}</div></section>` +
     group("Financial planning", [
       ["Bills", "Calendar", "#ff985e", due, next?.kind || ""],
@@ -659,7 +608,7 @@ function entry() {
           "n",
           t?.n || "",
           "text",
-          'maxlength=70 placeholder="e.g. Woolworths"',
+          'maxlength=70 placeholder="Merchant or description"',
         ) +
         acc(t?.a) +
         (inc ? "" : select("Category", "c", names, t?.c ?? 2)) +
@@ -710,7 +659,6 @@ function collection() {
   );
 }
 let photo,
-  sampleScan = false,
   scanRun = 0;
 function scanner() {
   return (
@@ -719,39 +667,11 @@ function scanner() {
  <div class=scope><div id=paper><div class=emptyScan>${icon("ScanLine")}<h2>Scan a receipt</h2><p>Include the merchant, date and total in one clear photo.</p></div></div></div>
  <p id=reading role=status>Photos are processed on this device.</p>
  <div class=sources><input hidden id=file type=file accept="image/*"><input hidden id=camera type=file accept="image/*" capture=environment>
- ${btn("Camera", icon("ScanLine") + " Take photo", "primary") + pair(btn("Upload", "Upload receipt", "secondary"), btn("Sample", "Try a sample", "secondary"))}</div>
+ ${btn("Camera", icon("ScanLine") + " Take photo", "primary") + btn("Upload", "Upload receipt", "secondary")}</div>
  <div id=review hidden><div class=row><span class=logo>${icon("Sparkle")}</span><div class=grow><h2>Review receipt</h2><small id=note></small></div>${btn("Again", "Retake", "link")}</div>
  ${form("entry", field("Merchant", "n", "", "text", "maxlength=70") + dateField() + "<details hidden id=items><summary></summary><div></div></details>" + select("Category", "c", names, 2) + acc() + cash("Total (N$)"), "Save expense")}
  </div></div>`
   );
-}
-function demoReceipt() {
-  const sheet = document.createElement("canvas");
-  sheet.width = 720;
-  sheet.height = 1000;
-  const c = sheet.getContext("2d");
-  c.fillStyle = "#fff";
-  c.fillRect(0, 0, 720, 1000);
-  c.fillStyle = "#18191f";
-  function line(text, y, size = 32, bold = false) {
-    c.font = (bold ? "bold " : "") + size + "px monospace";
-    c.fillText(text, 54, y);
-  }
-  line("BLUE CUP COFFEE", 110, 58, true);
-  line("Windhoek · Sample receipt", 175);
-  line(now, 240);
-  line("-----------------------------", 300);
-  [
-    "Cappuccino           39.00",
-    "Almond croissant     48.00",
-    "Iced tea             32.00",
-  ].forEach((v, i) => line(v, 380 + i * 65, 38));
-  line("-----------------------------", 580);
-  line("TOTAL         N$119.00", 664, 44, true);
-  for (let i = 0; i < 110; i++)
-    c.fillRect(60 + i * 5.4, 760, 1 + ((i * i) % 7) * 0.6, 110);
-  line("Thank you!", 945);
-  return sheet.toDataURL();
 }
 function clearScan() {
   scanRun++;
@@ -762,8 +682,7 @@ function clearScan() {
 }
 function startScan(file) {
   clearScan();
-  sampleScan = !file;
-  photo = file ? URL.createObjectURL(file) : demoReceipt();
+  photo = URL.createObjectURL(file);
   const studio = $(".studio");
   studio.classList.add("processing");
   $(".sources").hidden = true;
@@ -815,15 +734,9 @@ function revealReceipt(img, lines, total, merchant) {
       items.length + " possible line items";
     details.querySelector("div").innerHTML = items.map(esc).join("<br>");
   }
-  $("#note").textContent =
-    (sampleScan ? "Sample · " : "") +
-    (total
-      ? "Check all fields before saving."
-      : "Enter the total and check the details.");
-  if (sampleScan && mode !== "demo") {
-    form.querySelector(".primary").textContent = "Finish sample";
-    form.dataset.form = "practice";
-  }
+  $("#note").textContent = total
+    ? "Check all fields before saving."
+    : "Enter the total and check the details.";
   const studio = $(".studio"),
     paper = $("#paper"),
     before = paper.getBoundingClientRect();
@@ -899,14 +812,14 @@ function finishScan(t, old, priorBudget) {
 function welcome() {
   return `<section class=intro><div class=brand>${icon("Check")} headroom</div>
 <h1>More room<br>to live.</h1>
-<div class=deck aria-hidden=true><div class=slip>BLUE CUP COFFEE<hr>Cappuccino<br>Almond croissant<br>Iced tea<hr>N$119.00</div><div class=pass>${icon("Sparkle")} headroom<b>•••• &nbsp; •••• &nbsp; ••••</b></div></div>
-<div>${btn("Setup", "Get started " + icon("ArrowUpRight"), "primary") + btn("Explore", "Explore the demo", "secondary") + btn("Headroom account", localStorage.space === "locked" ? "Unlock or sign in" : "Sign in", "link")}</div></section>`;
+<div class=deck aria-hidden=true><div class=slip>${icon("Check")}<i></i><i></i><i></i></div><div class=pass><span>${icon("Sparkle")} headroom</span><svg class=weave viewBox="0 0 280 170">${Array.from({ length: 16 }, (_, i) => `<path d="M -20 ${70 + i * 7} Q 60 ${185 + i * 5} 160 ${80 + i * 6} T 310 ${60 + i * 7}"/>`).join("")}</svg></div></div>
+<div>${hasPersonal ? btn("Start", "Open device tracker", "primary") : btn("Setup", "Get started", "primary")}${btn("Headroom account", localStorage.space === "locked" ? "Unlock or sign in" : "Sign in", "secondary")}</div></section>`;
 }
 function setup() {
   return (
     head("Set up Headroom") +
     `<div class=setupPanel><form data-form=welcome>
-<section><h2>Create your profile</h2><p>Your tracker lives in this browser. Choose Headroom account in Profile for encrypted backups.</p>
+<section><h2>Create your profile</h2><p>Your records stay on this device. Sign in from Profile to sync them across devices.</p>
 ${field("Your name", "n", "", "text", "maxlength=60 autocomplete=given-name") + cash("Opening balance (N$)", 0)}
 ${btn("Next", "Continue", "primary")}</section>
 <section hidden><h2>Plan your month</h2><p>Choose a spending limit. Adjust the suggested split or leave the budget at zero.</p>
@@ -1009,17 +922,11 @@ function view() {
     case "Settings":
       return (
         head(page) +
-        "<p>Clearing site data removes local records. Back up first in Profile → Headroom account. JSON exports are unencrypted. Install from the browser menu or use Share → Add to Home Screen on iPhone.</p>" +
-        btn(
-          "Switch",
-          sync.active
-            ? "Lock tracker"
-            : mode === "demo"
-              ? "Start personal tracker"
-              : "Open demo",
-          "primary",
-        ) +
-        btn("Export", "Export records (JSON)", "secondary")
+        "<p>Clearing browser data removes saved records from this device. Keep a backup before clearing it. Anyone with an exported file can read it.</p>" +
+        (sync.active
+          ? btn("Lock", "Lock tracker", "primary")
+          : btn("Headroom account", "Sign in to sync", "primary")) +
+        btn("Export", "Export records", "secondary")
       );
     case "Expense":
     case "Income":
@@ -1387,12 +1294,14 @@ function go(n, i = "") {
 onpopstate = (e) => {
   if (!d) return;
   dialog.close();
-  page =
-    e.state?.n ||
-    (localStorage.space || localStorage.demo || hasPersonal
-      ? "Home"
-      : "Welcome");
-  if (page === "Setup" && hasPersonal) page = "Home";
+  const landing = mode === "personal" ? "Home" : "Welcome";
+  page = e.state?.n || landing;
+  if (mode !== "personal" && page !== "Setup") page = "Welcome";
+  if (
+    (page === "Setup" && hasPersonal) ||
+    (page === "Welcome" && mode === "personal")
+  )
+    page = landing;
   arg = e.state?.i ?? "";
   if (page === "Transaction") {
     arg = d.tx.findIndex((t) => t.id === e.state?.txId);
@@ -1402,13 +1311,13 @@ onpopstate = (e) => {
     }
   }
   if (e.state?.mode && e.state.mode !== mode) {
-    page = "Home";
+    page = landing;
     arg = "";
   }
   try {
     render();
   } catch {
-    go("Home");
+    go(landing);
   }
 };
 function sheet(n, s) {
@@ -1467,6 +1376,10 @@ async function action(a, i) {
     case "Alerts":
       $(".billToast")?.remove();
       return alertSheet();
+    case "EnableBillNotifications":
+      return setBillNotifications(true);
+    case "DisableBillNotifications":
+      return setBillNotifications(false);
     case "AddBill":
       return editBill();
     case "EditBill":
@@ -1558,19 +1471,11 @@ async function action(a, i) {
       return $("#file").click();
     case "Camera":
       return $("#camera").click();
-    case "Sample":
-      return startScan();
     case "Again":
       feedback = null;
       clearScan();
       render();
       scrollTo(0, 0);
-      return;
-    case "Explore":
-      localStorage.space = "demo";
-      page = "Home";
-      history.replaceState(null, "", location.pathname);
-      render();
       return;
     case "Next":
     case "Previous": {
@@ -1656,22 +1561,12 @@ async function action(a, i) {
       );
     case "Rename":
       return sheet("Edit profile", form("rename", field("Name", "n", d.name)));
-    case "Switch":
-      if (sync.active && mode === "personal") return sync.lock();
-      if (mode === "demo" && !hasPersonal) {
-        dialog.close();
-        return go("Setup");
-      }
-      if (mode === "demo")
-        return sheet(
-          "Personal tracker",
-          "<p>Your demo stays separate. Records are local until you back them up. Set the opening balance under Accounts and spending limits under Budget.</p>" +
-            btn("Start", "Open personal tracker", "primary"),
-        );
+    case "Lock":
+      return sync.lock();
     case "Start":
       selected = -1;
       try {
-        await load(mode === "demo" ? "personal" : "demo");
+        await load();
         localStorage.space = sync.active ? "locked" : mode;
       } catch {
         return recovery();
@@ -1849,13 +1744,11 @@ document.onsubmit = async (e) => {
       const entries = parseVoice(n);
       if (!entries) {
         $("#voiceNote").textContent =
-          "Use digits and one amount per expense, like Taxi 50, petrol 200. Enter up to ten expenses.";
+          "Use digits and one amount per expense. Enter up to ten expenses.";
         return;
       }
       return reviewExpenses(entries, n);
     }
-    case "practice":
-      return action("Again");
     case "entry":
       if (f.querySelector(".primary").disabled) return;
       if (!(v > 0 && v <= 99999999900))
@@ -1974,7 +1867,7 @@ document.onsubmit = async (e) => {
   render();
 };
 function offline() {
-  $("aside").textContent = navigator.onLine ? "" : "Offline · Saved locally";
+  $("aside").textContent = navigator.onLine ? "" : "Offline";
 }
 onoffline = ononline = offline;
 offline();

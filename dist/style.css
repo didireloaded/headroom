@@ -1268,9 +1268,41 @@ body:has(.studio, .intro, .setupPanel) {
   flex-direction: column;
   justify-content: space-between;
 }
-.pass b {
-  font-size: 1.1rem;
-  letter-spacing: 0.08em;
+.slip svg {
+  background: #3776f6;
+  border-radius: 50%;
+  color: white;
+  width: 30px;
+  height: 30px;
+  padding: 6px;
+}
+.slip i {
+  display: block;
+  margin-top: 12px;
+  width: 85%;
+  height: 5px;
+  border-radius: 5px;
+  background: #d9e1ef;
+}
+.slip i:nth-child(3) {
+  width: 58%;
+}
+.pass {
+  overflow: hidden;
+}
+.pass span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pass .weave {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+  stroke: #ffffff52;
+  fill: none;
+  stroke-width: 1;
 }
 .setupPanel {
   margin-top: 12svh;
