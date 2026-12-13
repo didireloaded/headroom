@@ -270,12 +270,48 @@ async function setBillNotifications(enable) {
     delete dialog.dataset.busy;
   }
 }
+function phoneAlertsOn() {
+  return localStorage.phoneAlerts === "1" && globalThis.Notification?.permission === "granted";
+}
+async function showPhoneAlert(body) {
+  const worker = await navigator.serviceWorker.getRegistration();
+  if (!worker?.active) throw Error("unavailable");
+  await worker.showNotification("Headroom", {
+    body, icon: "/192.png", tag: "headroom-bill-local",
+  });
+}
+async function togglePhoneAlert() {
+  if (dialog.dataset.busy) return;
+  const status = dialog.querySelector("[data-phone-status]");
+  dialog.dataset.busy = "true";
+  try {
+    if (phoneAlertsOn()) {
+      localStorage.removeItem("phoneAlerts");
+    } else {
+      if (await Notification.requestPermission() !== "granted") {
+        status.textContent = "Notifications are off. Allow them in your browser or phone settings to try again.";
+        return;
+      }
+      await showPhoneAlert("Alerts are on while Headroom is open.");
+      localStorage.phoneAlerts = "1";
+    }
+    if (dialog.open && status.isConnected) alertSheet();
+  } catch {
+    status.textContent = "Couldn’t show a notification. Check permission and reopen Headroom.";
+  } finally {
+    delete dialog.dataset.busy;
+  }
+}
 function alertSheet() {
   const alerts = billAlerts();
   const reminders = sync.active && headroomCloud.reminders;
   const enabled = reminders && reminders.enabled();
   const notificationControls = !reminders
-    ? ""
+    ? ("Notification" in window && "serviceWorker" in navigator
+      ? "<p>Get a phone alert while Headroom is open. Bill names and amounts stay private.</p>" +
+        btn("PhoneAlert", phoneAlertsOn() ? "Turn off phone alerts" : "Turn on phone alerts", "secondary") +
+        '<p data-phone-status role="status"></p>'
+      : "<p>For phone alerts on iPhone, add Headroom to your Home Screen in Safari and open it from there.</p>")
     : "<p>To schedule notifications, Headroom shares unpaid bill due dates with its server. Notifications show no names or amounts.</p>" +
       btn(
         enabled ? "DisableBillNotifications" : "EnableBillNotifications",
@@ -290,7 +326,7 @@ function alertSheet() {
     (alerts.length
       ? alerts.map(billRow).join("")
       : "<p>No overdue bills or payments due in the next 7 days.</p>") +
-      "<p>Headroom checks when you open it and while it’s running. Unpaid bills become overdue the day after the due date.</p><p>For alerts while closed, open a bill and add its reminders to your phone calendar.</p>" +
+      "<p>Headroom checks for bills due in 7 days and again in 2 days. Unpaid bills become overdue the day after their due date.</p><p>For alerts when Headroom is closed, open a bill and add its reminders to your phone calendar.</p>" +
       notificationControls +
       btn("Bills", "View bills", "primary"),
   );
@@ -406,6 +442,8 @@ function remindBills() {
         "</span>",
     ) + circle("DismissAlert", "X", "Dismiss reminder");
   document.body.append(toast);
+  if (phoneAlertsOn() && !(sync.active && headroomCloud.reminders))
+    showPhoneAlert("Open Headroom to review your bills.").catch(() => {});
   try {
     localStorage.setItem(key, toast.dataset.ids);
   } catch {}

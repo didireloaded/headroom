@@ -40,7 +40,7 @@ let mode = "welcome",
   now,
   month,
   account = -1,
-  hidden = false,
+  hidden = localStorage.hideBalance === "1",
   period = "M",
   page = "Welcome",
   arg = "",
@@ -438,6 +438,51 @@ ${report(m)}`
   );
 }
 
+function group(title, links) {
+  return (
+    "<section class=profileGroup><h2>" +
+    title +
+    "</h2><div>" +
+    links
+      .map(([label, k, color, detail = "", state = "", action = label]) =>
+        btn(
+          action,
+          tile(k, color) +
+            "<span class=grow>" +
+            label +
+            "</span>" +
+            (detail
+              ? '<small class="' + state + '">' + esc(detail) + "</small>"
+              : "") +
+            icon("ChevronRight"),
+          "line",
+        ),
+      )
+      .join("") +
+    "</div></section>"
+  );
+}
+function settingsView() {
+  const dark = localStorage.dark !== "0";
+  const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+  return head("Settings") +
+    group("Your account", [
+      ["Edit name", "UserRound", "#428aff", d.name, "", "Rename"],
+      ["Account & sync", "ArrowRightLeft", "#20bf93", sync.active ? "Synced" : "On device", "", "Headroom account"],
+      ...(sync.active ? [["Lock tracker", "EyeOff", "#a284ff", "", "", "Lock"]] : []),
+    ]) +
+    group("On this phone", [
+      ["Appearance", dark ? "Moon" : "Sun", "#a284ff", dark ? "Dark" : "Light", "", "Theme"],
+      ["Hide balance", hidden ? "EyeOff" : "Eye", "#428aff", hidden ? "On" : "Off", "", "Hide"],
+      ["Notifications", "Bell", "#ff985e"],
+      ...(!installed ? [["Add to Home Screen", "Plus", "#20bf93", "", "", "InstallHelp"]] : []),
+    ]) +
+    group("Privacy & storage", [
+      ["How data is saved", "FileText", "#44bdd2", "", "", "StorageInfo"],
+      ["Download a copy", "Download", "#428aff", "", "", "ExportInfo"],
+      ["Check for updates", "Repeat", "#20bf93", "", "", "CheckUpdate"],
+    ]);
+}
 function profileView() {
   const initials = d.name
     .trim()
@@ -470,30 +515,6 @@ function profileView() {
     ["Transactions", "ArrowRightLeft"],
     ["Reports", "ChartNoAxesCombined"],
   ];
-  function group(title, links) {
-    return (
-      "<section class=profileGroup><h2>" +
-      title +
-      "</h2><div>" +
-      links
-        .map(([label, k, color, detail = "", state = ""]) =>
-          btn(
-            label,
-            tile(k, color) +
-              "<span class=grow>" +
-              label +
-              "</span>" +
-              (detail
-                ? '<small class="' + state + '">' + esc(detail) + "</small>"
-                : "") +
-              icon("ChevronRight"),
-            "line",
-          ),
-        )
-        .join("") +
-      "</div></section>"
-    );
-  }
   return (
     head(
       "Profile",
@@ -811,7 +832,7 @@ function finishScan(t, old, priorBudget) {
 }
 function welcome() {
   return `<section class=intro><div class=brand>${icon("Check")} headroom</div>
-<h1>More room<br>to live.</h1>
+<div><h1>More room<br>to live.</h1><p>See what’s left to spend<br>after your bills are covered.</p></div>
 <div class=deck aria-hidden=true><div class=slip>${icon("Check")}<i></i><i></i><i></i></div><div class=pass><span>${icon("Sparkle")} headroom</span><svg class=weave viewBox="0 0 280 170">${Array.from({ length: 16 }, (_, i) => `<path d="M -20 ${70 + i * 7} Q 60 ${185 + i * 5} 160 ${80 + i * 6} T 310 ${60 + i * 7}"/>`).join("")}</svg></div></div>
 <div>${hasPersonal ? btn("Start", "Open device tracker", "primary") : btn("Setup", "Get started", "primary")}${btn("Headroom account", localStorage.space === "locked" ? "Unlock or sign in" : "Sign in", "secondary")}</div></section>`;
 }
@@ -819,10 +840,10 @@ function setup() {
   return (
     head("Set up Headroom") +
     `<div class=setupPanel><form data-form=welcome>
-<section><h2>Create your profile</h2><p>Your records stay on this device. Sign in from Profile to sync them across devices.</p>
+<section><div class=step>Step 1 of 2</div><h2>Let’s start with you</h2><p>Enter what you have today. Your records stay on this phone until you turn on sync.</p>
 ${field("Your name", "n", "", "text", "maxlength=60 autocomplete=given-name") + cash("Opening balance (N$)", 0)}
 ${btn("Next", "Continue", "primary")}</section>
-<section hidden><h2>Plan your month</h2><p>Choose a spending limit. Adjust the suggested split or leave the budget at zero.</p>
+<section hidden><div class="step second">Step 2 of 2</div><h2>Plan your month</h2><p>Set a spending limit and adjust how much goes to each category.</p>
 ${cash("Monthly budget (N$)", 0, "budget")}
 <div id=split></div>
 <button class=primary>Start tracking</button>${btn("Previous", "Back", "link")}</section>
@@ -920,14 +941,7 @@ function view() {
     case "Profile":
       return profileView();
     case "Settings":
-      return (
-        head(page) +
-        "<p>Clearing browser data removes saved records from this device. Keep a backup before clearing it. Anyone with an exported file can read it.</p>" +
-        (sync.active
-          ? btn("Lock", "Lock tracker", "primary")
-          : btn("Headroom account", "Sign in to sync", "primary")) +
-        btn("Export", "Export records", "secondary")
-      );
+      return settingsView();
     case "Expense":
     case "Income":
 
@@ -1437,6 +1451,7 @@ async function action(a, i) {
       return render();
     case "Hide":
       hidden = !hidden;
+      localStorage.hideBalance = hidden ? "1" : "0";
       return render();
     case "Choose":
       return sheet(
@@ -1451,6 +1466,8 @@ async function action(a, i) {
       account = +i;
       dialog.close();
       return render();
+    case "PhoneAlert":
+      return togglePhoneAlert();
     case "Notifications":
       return alertSheet();
     case "Period":
@@ -1494,6 +1511,9 @@ async function action(a, i) {
       last.querySelector("input").disabled = !first.hidden;
       last.hidden = !first.hidden;
       if (!$("#split").childElementCount) splitBudget();
+      const heading = (first.hidden ? last : first).querySelector("h2");
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
       scrollTo(0, 0);
       return;
     }
@@ -1578,6 +1598,30 @@ async function action(a, i) {
       render();
       scrollTo(0, 0);
       return;
+    case "InstallHelp":
+      return sheet("Add to Home Screen", "<p>On iPhone, open Headroom in Safari. Tap Share, choose Add to Home Screen, then tap Add.</p><p>On Android, open Chrome’s menu and choose Install app or Add to Home screen.</p><p>Use the same browser and sync your records first. An installed app may have separate storage.</p>");
+    case "StorageInfo":
+      return sheet("How data is saved", (sync.active
+        ? "<p>Your records are encrypted with your passphrase before they sync. Keep the passphrase safe. Headroom can’t recover it.</p><p>Open your account to check sync or create a separate encrypted backup.</p>"
+        : "<p>Your records are saved only in this browser, without encryption. Clearing site data or losing this phone can erase them.</p><p>Sign in and move your records to encrypted sync to use them on another phone.</p>") +
+        btn("Headroom account", "Open account", "primary"));
+    case "CheckUpdate": {
+      sheet("App updates", '<p role="status">Checking for updates…</p>');
+      const status = dialog.querySelector("[role=status]");
+      try {
+        const reg = await navigator.serviceWorker.getRegistration();
+        await reg.update();
+        status.textContent = reg.waiting || reg.installing
+          ? "An update is available. Finish your edits, then close all Headroom windows and reopen the app."
+          : "Headroom is up to date.";
+      } catch {
+        status.textContent = "Couldn’t check for updates. Check your connection and try again.";
+      }
+      return;
+    }
+    case "ExportInfo":
+      return sheet("Download a copy", "<p>This file includes your financial records and conversation history. Anyone with the file can read it. Keep it somewhere private.</p><p>For a backup you can restore, use encrypted sync in your account.</p>" +
+        btn("Export", "Download my records", "primary") + btn("Close", "Cancel", "secondary"));
     case "Export":
       let file = document.createElement("a");
       file.href = URL.createObjectURL(
@@ -1585,6 +1629,8 @@ async function action(a, i) {
       );
       file.download = "Headroom-" + mode + ".json";
       file.click();
+      setTimeout(() => URL.revokeObjectURL(file.href), 60000);
+      if (page === "Settings") dialog.close();
       return;
     case "Record":
       record = i;

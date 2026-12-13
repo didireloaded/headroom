@@ -2072,3 +2072,36 @@ dialog:has([data-form="voice"]) {
 #voiceNote:empty {
   display: none;
 }
+
+.intro p {
+  color: #d8e5ff;
+  margin: 14px auto 0;
+  line-height: 1.4;
+}
+.step {
+  font-size: .85rem;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 22px;
+}
+.step::after {
+  content: "";
+  display: block;
+  height: 4px;
+  background: linear-gradient(to right, #428aff 49%, transparent 49% 51%, #9299ad55 51%);
+  border-radius: 4px;
+  margin-top: 10px;
+}
+.step.second::after {
+  background: linear-gradient(to right, #428aff 49%, transparent 49% 51%, #428aff 51%);
+}
+[data-page="Settings"] .profileGroup small {
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-height: 690px) {
+  .intro .deck { min-height: 208px; transform: scale(.73); }
+  .intro h1 { margin-top: 12px; }
+}
