@@ -28,7 +28,7 @@ const { chromium } = require("playwright"),
           body: code.outputFiles[0].text,
         }),
       );
-      await p.goto("http://127.0.0.1:8191");
+      await p.goto(process.env.TEST_URL || "http://127.0.0.1:8191");
       await p.waitForSelector("[data-a=Setup]");
       assert(await p.evaluate(() => headroomCloud.user() === null));
       return p;
@@ -48,7 +48,17 @@ const { chromium } = require("playwright"),
     await click("Headroom account");
     await click("Cloud:register");
     await credentials();
-    await p.getByText("Check your inbox", { exact: false }).waitFor();
+    await p.waitForSelector('[data-page="Setup"]');
+    await p.selectOption("[name=focus]", "saving");
+    await p.fill("main [name=n]", "Test profile");
+    await p.fill("main [name=v]", "1240");
+    await click("Next");
+    await p.fill("[name=goal]", "Emergency fund");
+    await p.fill("[name=target]", "5000");
+    await p.click("form[data-form=welcome] button.primary:not([type=button])");
+    await p.waitForSelector(".balance");
+    assert.equal(await p.locator("dialog[open]").count(), 0);
+    await click("Headroom account");
     const origin = "http://127.0.0.1:9099";
     const codes = await (
       await fetch(origin + "/emulator/v1/projects/demo-headroom/oobCodes")
@@ -68,15 +78,7 @@ const { chromium } = require("playwright"),
       ).ok,
     );
     await click("Cloud:refresh");
-    await p.waitForSelector('[data-page="Setup"]');
-    await p.fill("main [name=n]", "Test profile");
-    await p.fill("main [name=v]", "1240");
-    await click("Next");
-    await p.selectOption("[name=focus]", "saving");
-    await p.fill("[name=goal]", "Emergency fund");
-    await p.fill("[name=target]", "5000");
-    await p.click("form[data-form=welcome] button.primary:not([type=button])");
-    await p.waitForSelector("dialog [name=pass]");
+    await click("Cloud:move");
     const unlock = async (create = false) => {
       await p.fill("dialog [name=pass]", pass);
       if (create) await p.fill("dialog [name=again]", pass);
@@ -204,11 +206,6 @@ const { chromium } = require("playwright"),
     await oauth.getByText("Auto-generate user information").click();
     await oauth.locator("button[type=submit]").last().click();
     await p.waitForSelector('[data-page="Setup"]');
-    await click("Headroom account");
-    await click("Cloud:unlock");
-    await p.fill("dialog [name=pass]", pass);
-    await submit();
-    await p.getByText(/This account has no saved records yet/).waitFor();
     assert(!(await p.innerText("body")).includes("Test profile"));
     console.log("Google popup and account isolation passed");
     await p.evaluate(() => {

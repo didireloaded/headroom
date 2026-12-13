@@ -305,6 +305,9 @@ function home() {
     goal = d.goals[0];
   return `<div class=compact><b>headroom</b><strong>${hidden ? "••••••" : fmt(total, true)}</strong>${circle("QuickExpense", "Plus", "Add expense")}</div>
  <header><div class=grow><h1>Dashboard</h1><small>${monthName(m)} ${m.slice(0, 4)}</small></div>${btn("Notifications", icon("Bell") + (billAlerts().length ? "<i></i>" : ""), "circle bell", "Bill reminders")}</header>
+ ${headroomCloud.user() && !sync.active
+   ? btn("Headroom account", "<span>Saved on this phone<small>Back up your records in My account</small></span>" + icon("ChevronRight"), "room")
+   : ""}
  ${d.focus === "bills" && !d.bills.length
  ? btn("Bills", "Add your first bill " + icon("ChevronRight"), "room")
  : d.focus === "saving" && !d.goals.length
@@ -846,27 +849,28 @@ function welcome() {
 }
 function setup() {
   return (
-    head("Set up Headroom", btn("Headroom account", "My account", "link")) +
+    head("Make Headroom yours") +
     `<div class=setupPanel data-step="1"><form data-form=welcome>
 <div class=setupProgress aria-label="Setup progress">
-  <span aria-current="step">01 <b>About you</b></span>
+  <span aria-current="step">01 <b>Your priorities</b></span>
   <span>02 <b>Your plan</b></span>
 </div>
 <section>
 <div class=setupIcon>${icon("Wallet")}</div>
-<h2>Start with what you have</h2><p>Enter your name and the amount you have available today.</p>
+<h2>What brings you here?</h2><p>Choose what you’d like Headroom to help with first.</p>
+<label>Your main focus<select name=focus>
+<option value=spending>Understand my spending</option>
+<option value=bills>Stay on top of bills</option>
+<option value=saving>Build my savings</option>
+</select></label>
 ${field("Your name", "n", "", "text", "maxlength=60 autocomplete=given-name") + cash("Starting balance (N$)", 0)}
 ${btn("Next", 'Continue ' + icon("ArrowUpRight"), "primary")}
 <small class=setupNote>Your records save on this phone when you finish setup.</small>
 </section>
 <section hidden>
 <div class=setupIcon>${icon("ChartPie")}</div>
-<h2>What matters to you?</h2><p>We’ll use your choices to help you get started. You can change them later.</p>
-<label>Your main focus<select name=focus>
-<option value=spending>Understand my spending</option>
-<option value=bills>Stay on top of bills</option>
-<option value=saving>Build my savings</option>
-</select></label>
+<h2>Give your plan a start</h2><p>Add a savings goal and monthly budget, or leave them for later.</p>
+
 <label>A savings goal (optional)<input name=goal maxlength=70 placeholder="Emergency fund, holiday…"></label>
 <label>Goal amount (N$)<input type=number name=target min=0 max=999999999 step=.01 inputmode=decimal value=0></label>
 ${field("Monthly budget (N$)", "budget", 0, "number", "disabled")}
@@ -1936,10 +1940,7 @@ document.onsubmit = async (e) => {
           saving = false;
         }
       }
-      await action("Start");
-      if (headroomCloud.user()?.emailVerified && !sync.active)
-        return accountSheet("move");
-      return;
+      return action("Start");
     case "opening":
       d.accounts[arg][0] = n;
       d.accounts[arg][1] = v;

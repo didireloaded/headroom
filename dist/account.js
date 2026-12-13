@@ -77,7 +77,7 @@ function accountSheet(view = "", message = "") {
       button("home", "Cancel");
   } else if (!user.emailVerified)
     content =
-      "<p>Verify your email to finish setting up your account.</p>" +
+      "<p>Verify your email to back up your records. You can keep using Headroom while you do.</p>" +
       button("refresh", "I’ve verified my email", "primary") +
       button("verify", "Send verification email");
   else if (["unlock", "setup", "move"].includes(view)) {
@@ -318,9 +318,11 @@ async function accountAction(op, o = {}) {
       });
       return;
     }
-    if (["refresh", "google"].includes(op) &&
-        !hasPersonal && !sync.active && cloud.user()?.emailVerified) {
-      const existing = await cloud.fetchState(cloud.user().uid);
+    if (["register", "refresh", "google"].includes(op) &&
+        !hasPersonal && !sync.active && cloud.user()) {
+      const existing = cloud.user().emailVerified
+        ? await cloud.fetchState(cloud.user().uid)
+        : null;
       if (!existing) {
         dialog.close();
         go("Setup");
