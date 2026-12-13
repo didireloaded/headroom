@@ -1,5 +1,5 @@
 importScripts("/push.js");
-const cacheName = "headroom-v16",
+const cacheName = "headroom-v17",
   files = [
     "/",
     "/style.css",
@@ -36,17 +36,20 @@ self.onfetch = (e) => {
   let u = new URL(e.request.url);
   if (
     u.origin === location.origin &&
-    (files.includes(u.pathname) || u.pathname === "/index.html") &&
+    (files.includes(u.pathname) || u.pathname === "/index.html" || u.pathname === "/privacy") &&
     e.request.method === "GET"
   )
     e.respondWith(
-      caches
-        .open(cacheName)
-        .then(
-          async (c) =>
-            (await c.match(u.pathname === "/index.html" ? "/" : u.pathname)) ||
-            fetch(e.request),
-        ),
+      caches.open(cacheName).then(async (cache) => {
+        const path = u.pathname === "/index.html" ? "/" :
+          u.pathname === "/privacy" ? "/privacy.html" : u.pathname;
+        const response = await cache.match(path);
+        if (!response) return fetch(e.request);
+        // Sites redirects .html URLs. Navigations cannot reuse redirected responses.
+        if (response.redirected && e.request.mode === "navigate")
+          return new Response(response.body, { headers: response.headers });
+        return response;
+      }),
     );
 };
 const assets = [
